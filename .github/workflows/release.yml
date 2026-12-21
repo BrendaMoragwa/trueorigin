@@ -1,0 +1,39 @@
+name: release
+
+# publishes to npm when a version tag (v0.1.1, ...) is pushed. uses npm trusted publishing:
+# no npm token is stored anywhere, npm checks the OIDC token github issues to this workflow,
+# and attaches signed provenance pointing back to this repo and commit.
+# https://docs.npmjs.com/trusted-publishers
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets npm verify this run (trusted publishing + provenance)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # trusted publishing needs npm 11.5.1 or newer
+      - run: npm install -g npm@^11.5.1
+      - run: npm ci --ignore-scripts
+      - name: tag matches package.json
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME doesn't match package.json ($version)"
+            exit 1
+          fi
+      # prepublishOnly runs the tests and the build first
+      - run: npm publish --access public
