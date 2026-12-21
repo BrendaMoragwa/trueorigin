@@ -32,7 +32,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "tsc -p tsconfig.test.json && node --test .test-build/test/",
+    "test": "tsc -p tsconfig.test.json && node scripts/test.mjs",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "prepublishOnly": "npm test && npm run build"
   },

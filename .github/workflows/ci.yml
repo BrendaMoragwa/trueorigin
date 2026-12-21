@@ -1,0 +1,35 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# read-only token: nothing in this workflow needs to write
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: node ${{ matrix.node }} / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [20, 22, 24, 26]
+    steps:
+      # actions pinned to full commit shas, not tags: a tag can be moved to point at other code
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      # dev dependencies only (typescript, @types/node), and none of their install scripts
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run build
+      - name: smoke test the cli
+        run: node dist/cli/index.js --version

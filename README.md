@@ -1,5 +1,7 @@
 # trueorigin
 
+[![ci](https://github.com/BrendaMoragwa/trueorigin/actions/workflows/ci.yml/badge.svg)](https://github.com/BrendaMoragwa/trueorigin/actions/workflows/ci.yml)
+
 Checks whether a package or repo is the official source before you (or your coding agent) install it.
 
 AI agents install packages and clone repos all the time, sometimes from names they made up. Attackers know this and publish typosquats, register hallucinated names, and push look-alike copies of popular repos to GitHub. Most supply chain tools check that a package matches the repo it *claims*. trueorigin checks whether that claim is true in the first place.
