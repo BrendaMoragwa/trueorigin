@@ -1,8 +1,11 @@
 name: release
 
-# publishes to npm when a version tag (v0.1.1, ...) is pushed. uses npm trusted publishing:
-# no npm token is stored anywhere, npm checks the OIDC token github issues to this workflow,
-# and attaches signed provenance pointing back to this repo and commit.
+# stages an npm release when a version tag (v0.1.1, ...) is pushed. uses npm trusted publishing:
+# no npm token is stored anywhere, npm checks the OIDC token github issues to this workflow and
+# attaches signed provenance pointing back to this repo and commit.
+#
+# the release is only *staged*. it goes live once a maintainer approves it with 2fa
+# (`npm stage approve <id>`), so a hijacked workflow can't ship anything on its own.
 # https://docs.npmjs.com/trusted-publishers
 on:
   push:
@@ -12,7 +15,7 @@ permissions:
   contents: read
 
 jobs:
-  publish:
+  stage:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -25,8 +28,8 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      # trusted publishing needs npm 11.5.1 or newer
-      - run: npm install -g npm@^11.5.1
+      # `npm stage` landed in npm 11; 11.21 is the oldest release we've checked has it
+      - run: npm install -g npm@^11.21.3
       - run: npm ci --ignore-scripts
       - name: tag matches package.json
         run: |
@@ -35,5 +38,7 @@ jobs:
             echo "tag $GITHUB_REF_NAME doesn't match package.json ($version)"
             exit 1
           fi
-      # prepublishOnly runs the tests and the build first
-      - run: npm publish --access public
+      # done explicitly rather than through prepublishOnly, so the tarball is always built
+      - run: npm test
+      - run: npm run build
+      - run: npm stage publish --ignore-scripts
