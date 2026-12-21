@@ -13,3 +13,7 @@ updates:
       # types stay on the oldest node we support (package.json engines), so newer apis don't sneak in
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
+      # typescript 7 (the native rewrite) can't run on node 20, which we still build and test on.
+      # revisit once node 20 is dropped.
+      - dependency-name: 'typescript'
+        update-types: ['version-update:semver-major']

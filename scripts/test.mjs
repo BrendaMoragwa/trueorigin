@@ -1,5 +1,5 @@
-// runs the compiled tests with an explicit file list. `node --test <dir>` and glob arguments
-// behave differently across node 20, 22 and 24, and a pattern that matches nothing passes silently.
+// runs the compiled tests with an explicit file list. what `node --test <dir>` or a glob
+// matches has changed between node versions, and a pattern that matches nothing passes silently.
 import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 
