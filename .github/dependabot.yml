@@ -9,3 +9,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # types stay on the oldest node we support (package.json engines), so newer apis don't sneak in
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
