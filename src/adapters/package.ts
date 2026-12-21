@@ -74,6 +74,7 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
       ...(neighbour.lookalike && { lookalike: neighbour.lookalike }),
       ...(lookalikeUnchecked && { lookalikeUnchecked: true }),
       ...(pkg.securityHolder && { securityHolder: true }),
+      ...(pkg.staging && { staging: true }),
     };
   }
 

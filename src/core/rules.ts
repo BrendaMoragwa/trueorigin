@@ -102,6 +102,11 @@ function decidePackage(subject: Subject, f: PackageFacts): Decision {
     return out('IMPERSONATION', 'strong', `Claims the source repo of ${q(b.claimedName)}. Use ${q(b.claimedName)} instead.`, ev, purl(b.claimedName));
   if (provConflict) return out('SUSPICIOUS', 'moderate', 'Declared source and signed build source disagree.', ev);
   if (look) return out('SUSPICIOUS', b.status === 'match' ? 'moderate' : 'strong', `Possible typosquat of ${q(look.name)}.`, ev, lookPurl);
+  // a brand-new upload shows a placeholder for a few minutes. typosquat checks above still apply.
+  if (f.staging) {
+    ev.push({ check: 'registry', result: 'info', detail: 'npm is still processing this package (only a placeholder version is visible)' });
+    return out('UNKNOWN', 'weak', 'npm is still processing this package. Check again in a few minutes.', ev);
+  }
   // a typosquat usually has its own matching repo and even its own signed builds, so nothing
   // below this line means much if the typo check didn't run
   if (f.lookalikeUnchecked) {

@@ -25,6 +25,8 @@ export interface RegistryPackage {
   attested?: boolean;
   /** npm's "0.0.1-security" placeholder for removed malware */
   securityHolder?: boolean;
+  /** npm's "0.0.0-stage" placeholder, shown while a new upload is still being processed */
+  staging?: boolean;
 }
 
 export interface Registry {
@@ -111,6 +113,7 @@ export class NpmSource implements Registry {
       ...(m.deprecated ? { deprecated: true } : {}),
       ...(m.dist?.attestations ? { attested: true } : {}),
       ...(/-security$/.test(m.version) && ref?.owner === 'npm' && ref.repo === 'security-holder' && { securityHolder: true }),
+      ...(/^0.0.0-stage/.test(m.version) && { staging: true }),
     };
   }
 }

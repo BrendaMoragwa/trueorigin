@@ -104,6 +104,8 @@ export interface PackageFacts {
   lookalike?: Lookalike;
   /** npm's "0.0.1-security" placeholder for removed malware */
   securityHolder?: boolean;
+  /** npm is still processing a new upload, only a placeholder is visible */
+  staging?: boolean;
   /** exact version that was asked for but doesn't exist (agents invent versions too) */
   missingVersion?: string;
   /** the typo check couldn't run, so a self-consistent typosquat would look fine */

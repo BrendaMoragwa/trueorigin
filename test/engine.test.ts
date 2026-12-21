@@ -314,3 +314,18 @@ describe('request budget', () => {
     assert.ok(count(http, 'pypi.org') > 0 && count(http, 'crates.io') > 0);
   });
 });
+
+describe('npm staged publishing', () => {
+  it("says a brand-new upload is still being processed instead of a vague can't confirm", async () => {
+    // what npm showed for trueorigin itself in the minutes after its first publish
+    const http = new FakeHttp(router({ 'registry.npmjs.org/newpkg/latest': { name: 'newpkg', version: '0.0.0-stage' } }, { newpkg: 0 }));
+    const v = await createTrueOrigin({ http }).verify('newpkg');
+    assert.equal(v.verdict, 'UNKNOWN');
+    assert.match(v.summary, /still processing/);
+  });
+
+  it('still flags a staged typosquat', async () => {
+    const http = new FakeHttp(router({ 'registry.npmjs.org/axois/latest': { name: 'axois', version: '0.0.0-stage' } }, { axios: 1.5e8 }));
+    assert.equal((await createTrueOrigin({ http }).verify('axois')).verdict, 'SUSPICIOUS');
+  });
+});
