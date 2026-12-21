@@ -25,8 +25,9 @@ describe('FileCache', () => {
 
   it('prunes entries and temp files older than a day, keeps fresh ones', async () => {
     const dir = await freshDir();
+    // written by hand: cache.set() would start its own background prune and race this one
+    await writeFile(join(dir, 'fresh.json'), '{}');
     const cache = new FileCache(dir);
-    await cache.set('fresh', { status: 200, body: 'x' }, 60_000);
     const old = join(dir, 'old.json');
     const tmp = join(dir, 'left.123.tmp');
     for (const f of [old, tmp]) {
