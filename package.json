@@ -1,0 +1,58 @@
+{
+  "name": "trueorigin",
+  "version": "0.1.0",
+  "description": "Check that a package or repo is the official source before you or your AI agent installs it",
+  "author": "Brenda Moragwa Ondieki (https://github.com/BrendaMoragwa)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BrendaMoragwa/trueorigin.git"
+  },
+  "homepage": "https://github.com/BrendaMoragwa/trueorigin#readme",
+  "bugs": {
+    "url": "https://github.com/BrendaMoragwa/trueorigin/issues"
+  },
+  "type": "module",
+  "bin": {
+    "trueorigin": "dist/cli/index.js"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "tsc -p tsconfig.test.json && node --test .test-build/test/",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "prepublishOnly": "npm test && npm run build"
+  },
+  "keywords": [
+    "supply-chain",
+    "security",
+    "provenance",
+    "typosquatting",
+    "slopsquatting",
+    "ai-agents",
+    "mcp",
+    "claude-code",
+    "npm",
+    "pypi",
+    "crates",
+    "github"
+  ],
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "typescript": "^5.9.3"
+  }
+}

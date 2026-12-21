@@ -1,0 +1,148 @@
+// minimal MCP server over stdio, no sdk (no runtime deps, see ADR-0002).
+// spec: https://modelcontextprotocol.io/specification/2025-06-18
+// stdout carries protocol messages only, one JSON object per line. logs go to stderr.
+
+import { createInterface } from 'node:readline';
+import type { Readable, Writable } from 'node:stream';
+import { displayPurl } from '../core/purl.js';
+import type { TrueOrigin } from '../core/engine.js';
+import type { Verdict } from '../core/types.js';
+
+const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05'];
+const MAX_SOURCES = 25;
+const MAX_LINE = 1_000_000;
+
+const ANSWER: Record<Verdict['verdict'], string> = {
+  VERIFIED_OFFICIAL: 'OFFICIAL',
+  LIKELY_OFFICIAL: 'OFFICIAL',
+  UNKNOWN: "CAN'T CONFIRM",
+  SUSPICIOUS: 'NOT OFFICIAL',
+  IMPERSONATION: 'NOT OFFICIAL',
+  NOT_FOUND: "DOESN'T EXIST",
+};
+
+const TOOL = {
+  name: 'verify_source',
+  title: 'Verify official source',
+  description:
+    'Checks whether packages or GitHub repos are the official source, before you install, recommend or clone them. ' +
+    'Catches typosquats, made-up package names, made-up versions, forks and copies, and says what the real one is. ' +
+    'Accepts npm names (axios, @scope/pkg@1.2.3), pypi:name==version, cargo:name@version, and GitHub URLs.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      sources: {
+        type: 'array',
+        items: { type: 'string' },
+        minItems: 1,
+        maxItems: MAX_SOURCES,
+        description: 'Packages or GitHub repo URLs to check, e.g. ["axios", "pypi:requests", "https://github.com/axios/axios"]',
+      },
+    },
+    required: ['sources'],
+  },
+  annotations: { readOnlyHint: true, openWorldHint: true },
+};
+
+const INSTRUCTIONS =
+  'Before adding a dependency, suggesting a package, or cloning a repo, call verify_source with it. ' +
+  'If the answer is NOT OFFICIAL or DOESN\'T EXIST, use the official source it gives instead.';
+
+type Id = string | number | null;
+interface Request {
+  jsonrpc?: unknown;
+  id?: Id;
+  method?: unknown;
+  params?: Record<string, unknown>;
+}
+
+class RpcError extends Error {
+  constructor(readonly code: number, message: string) {
+    super(message);
+  }
+}
+
+export class McpServer {
+  constructor(private readonly engine: TrueOrigin, private readonly version: string) {}
+
+  /** one incoming line -> the reply line, or undefined (notifications get no reply) */
+  async handleLine(line: string): Promise<string | undefined> {
+    let msg: Request;
+    try {
+      msg = JSON.parse(line) as Request;
+    } catch {
+      return reply(null, undefined, new RpcError(-32700, 'Parse error'));
+    }
+    const isRequest = msg !== null && typeof msg === 'object' && 'id' in msg;
+    if (!isRequest) return undefined; // notifications/initialized and friends
+    const id = msg.id ?? null;
+    if (msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return reply(id, undefined, new RpcError(-32600, 'Invalid request'));
+    try {
+      return reply(id, await this.dispatch(msg.method, msg.params ?? {}));
+    } catch (e) {
+      return reply(id, undefined, e instanceof RpcError ? e : new RpcError(-32603, e instanceof Error ? e.message : 'Internal error'));
+    }
+  }
+
+  private async dispatch(method: string, params: Record<string, unknown>): Promise<unknown> {
+    switch (method) {
+      case 'initialize': {
+        const asked = typeof params.protocolVersion === 'string' ? params.protocolVersion : '';
+        return {
+          protocolVersion: SUPPORTED.includes(asked) ? asked : SUPPORTED[0],
+          capabilities: { tools: {} },
+          serverInfo: { name: 'trueorigin', title: 'TrueOrigin', version: this.version },
+          instructions: INSTRUCTIONS,
+        };
+      }
+      case 'ping':
+        return {};
+      case 'tools/list':
+        return { tools: [TOOL] };
+      case 'tools/call':
+        return this.call(params);
+      default:
+        throw new RpcError(-32601, `Method not found: ${method}`);
+    }
+  }
+
+  private async call(params: Record<string, unknown>) {
+    if (params.name !== TOOL.name) throw new RpcError(-32602, `Unknown tool: ${String(params.name)}`);
+    const sources = (params.arguments as { sources?: unknown } | undefined)?.sources;
+    if (!Array.isArray(sources) || !sources.length || sources.length > MAX_SOURCES || !sources.every((s) => typeof s === 'string')) {
+      // bad arguments are a tool error the model can read and fix, not a protocol error
+      return { content: [{ type: 'text', text: `"sources" must be a list of 1 to ${MAX_SOURCES} strings.` }], isError: true };
+    }
+
+    const results = await this.engine.verifyMany(sources as string[]);
+    const structured = results.map((r, i) => (r instanceof Error ? { input: sources[i] as string, error: r.message } : r));
+    const text = results.map((r, i) => (r instanceof Error ? `${sources[i]}: could not check (${r.message})` : summarize(r))).join('\n\n');
+    return { content: [{ type: 'text', text }], structuredContent: { results: structured } };
+  }
+}
+
+function summarize(v: Verdict): string {
+  const lines = [`${ANSWER[v.verdict]}  ${displayPurl(v.subject)}`, v.summary];
+  if (v.canonical) lines.push(`Official source: ${displayPurl(v.canonical)}`);
+  return lines.join('\n');
+}
+
+function reply(id: Id, result: unknown, error?: RpcError): string {
+  // JSON.stringify never emits raw newlines, which the stdio framing requires
+  return JSON.stringify(error ? { jsonrpc: '2.0', id, error: { code: error.code, message: error.message } } : { jsonrpc: '2.0', id, result });
+}
+
+/** runs until stdin closes */
+export function serveStdio(server: McpServer, input: Readable = process.stdin, output: Writable = process.stdout): Promise<void> {
+  const rl = createInterface({ input, crlfDelay: Infinity });
+  const pending = new Set<Promise<void>>();
+  rl.on('line', (line) => {
+    if (!line.trim()) return;
+    if (line.length > MAX_LINE) return void output.write(`${reply(null, undefined, new RpcError(-32600, 'Message too large'))}\n`);
+    // requests run concurrently; each reply is one write, so lines never interleave
+    const p = server.handleLine(line).then((out) => void (out && output.write(`${out}\n`)));
+    pending.add(p);
+    void p.finally(() => pending.delete(p));
+  });
+  return new Promise((resolve) => rl.on('close', () => void Promise.all(pending).then(() => resolve())));
+}

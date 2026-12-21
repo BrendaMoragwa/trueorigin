@@ -1,0 +1,282 @@
+import { parseRepoUrl, sameRepo } from '../core/repo.js';
+import { typoCandidates } from '../core/similarity.js';
+import type { HttpClient, RepoFacts, RepoIdentity, RepoRef, SourceAdapter, Subject } from '../core/types.js';
+import type { DepsDev } from './depsdev.js';
+import { getJson, HttpError } from './http.js';
+import { BULK_LIMIT, declaredRepo, LOOKALIKE_MIN_WEEKLY, mostPopular, type NpmRegistry } from './npm.js';
+import type { Registry } from './registries.js';
+import { softly } from './soft.js';
+
+const API = 'https://api.github.com';
+const RAW = 'https://raw.githubusercontent.com';
+
+// how much bigger a same-named repo has to be before we treat ours as a likely copy
+const CLONE_MIN_STARS = 1000;
+const CLONE_STAR_RATIO = 50;
+
+const EMBEDDED_ADDRESS = /(?:^|[-_.])github[-_.]com[-_.]([a-z0-9][a-z0-9._-]*)$/;
+const OWNER = /^[a-z0-9](?:[a-z0-9-]{0,38})$/;
+const DAY = 86_400_000;
+// soft-failure labels of checks that could have found a copy. if any of these failed, the
+// repo didn't really pass, it just wasn't fully checked.
+const COPY_CHECKS = ['manifest lookup', 'registry lookup', 'name check', 'look-alike check', 'clone check'];
+
+interface RepoJson {
+  full_name: string;
+  fork: boolean;
+  parent?: { full_name: string };
+  archived?: boolean;
+  created_at?: string;
+  stargazers_count?: number;
+  language?: string | null;
+  owner?: { type?: string };
+}
+
+type Soft = ReturnType<typeof softly>;
+type Imitation = Pick<RepoFacts, 'embeds' | 'lookalikeOf' | 'similarRepo'>;
+
+const seg = encodeURIComponent;
+const ref = (fullName: string) => parseRepoUrl(`github.com/${fullName}`);
+
+export class GitHubApi {
+  constructor(private readonly http: HttpClient) {}
+
+  repo(r: RepoRef): Promise<RepoJson | undefined> {
+    return getJson<RepoJson>(this.http, `${API}/repos/${seg(r.owner)}/${seg(r.repo)}`);
+  }
+
+  async orgVerified(owner: string): Promise<boolean | undefined> {
+    return (await getJson<{ is_verified?: boolean }>(this.http, `${API}/orgs/${seg(owner)}`))?.is_verified;
+  }
+
+  // raw.githubusercontent.com doesn't count against the api rate limit
+  async rawText(r: RepoRef, file: string): Promise<string | undefined> {
+    const dir = r.path ? `${r.path.split('/').map(seg).join('/')}/` : '';
+    const path = file.split('/').map(seg).join('/');
+    const res = await this.http.get(`${RAW}/${seg(r.owner)}/${seg(r.repo)}/HEAD/${dir}${path}`);
+    if (res.status === 404) return undefined;
+    if (res.status !== 200) throw new HttpError(`raw.githubusercontent.com returned ${res.status}`, res.status);
+    return res.body;
+  }
+
+  async mostStarredNamed(name: string): Promise<{ repo: RepoRef; stars: number }[]> {
+    const qs = encodeURIComponent(`${name} in:name fork:false`);
+    const res = await getJson<{ items?: { full_name: string; name: string; stargazers_count: number }[] }>(
+      this.http,
+      `${API}/search/repositories?q=${qs}&sort=stars&order=desc&per_page=5`,
+    );
+    return (res?.items ?? [])
+      .filter((i) => i.name.toLowerCase() === name)
+      .flatMap((i) => {
+        const r = ref(i.full_name);
+        return r ? [{ repo: r, stars: i.stargazers_count }] : [];
+      });
+  }
+
+  /** current owner/name after renames/transfers (the api redirects) */
+  async canonical(r: RepoRef): Promise<RepoRef | undefined> {
+    const data = await this.repo(r);
+    return data && ref(data.full_name);
+  }
+}
+
+export class GitHubAdapter implements SourceAdapter<RepoFacts> {
+  readonly ecosystem = 'github' as const;
+
+  constructor(
+    private readonly gh: GitHubApi,
+    private readonly npm: NpmRegistry,
+    private readonly deps: DepsDev,
+    private readonly registries: readonly Registry[],
+  ) {}
+
+  async collect(subject: Subject): Promise<RepoFacts> {
+    const requested = parseRepoUrl(subject.name);
+    const data = requested && (await this.gh.repo(requested)); // no point continuing if this fails, let it throw
+    const repo = data && ref(data.full_name);
+    if (!requested || !data || !repo) return { kind: 'github', exists: false, attestedPackages: [], errors: [] };
+
+    const errors: string[] = [];
+    const soft = softly(errors);
+    // github's "primary language" picks which registries to ask first. the repo owner sets it,
+    // so it never gets to skip a check.
+    const lang = data.language?.toLowerCase();
+
+    const id = await this.identify(repo, data, lang, soft);
+    const imitation = id.settled ? {} : await this.imitation(repo, data, lang, id, soft);
+    const incomplete = !id.settled && errors.some((e) => COPY_CHECKS.some((label) => e.startsWith(label)));
+
+    return {
+      ...basics(data, repo, requested),
+      ...(id.orgVerified !== undefined && { orgVerified: id.orgVerified }),
+      attestedPackages: id.attestedPackages,
+      ...(id.identity && { identity: id.identity }),
+      ...imitation,
+      ...(incomplete && { checksIncomplete: true }),
+      errors,
+    };
+  }
+
+  // step 1: does any registry vouch for (or against) this repo?
+  private async identify(repo: RepoRef, data: RepoJson, lang: string | undefined, soft: Soft) {
+    const [orgVerified, attestedPackages, claims] = await Promise.all([
+      data.owner?.type === 'Organization' ? soft(this.gh.orgVerified(repo.owner), 'organization lookup', undefined) : undefined,
+      soft(this.deps.attestedPackages(repo), 'deps.dev lookup', [] as string[]),
+      soft(this.claims(repo), 'manifest lookup', [] as RepoIdentity[]),
+    ]);
+
+    // no manifest settled it, so try the repo's own name on the registries for its language first:
+    // that confirms most real repos cheaply
+    let identity = best(claims);
+    let guessed: RepoIdentity[] = [];
+    if (!data.fork && !attestedPackages.length && identity?.status !== 'confirmed') {
+      guessed = await soft(this.guesses(repo, claims, (r) => this.speaks(r, lang)), 'registry lookup', [] as RepoIdentity[]);
+      const confirmed = guessed.find((g) => g.status === 'confirmed');
+      if (confirmed && identity?.status !== 'denied') identity = confirmed;
+    }
+
+    const settled = data.fork || attestedPackages.length > 0 || identity?.status === 'confirmed' || identity?.status === 'denied';
+    return { orgVerified, attestedPackages, identity, claims, guessed, settled };
+  }
+
+  // step 2: no registry settled it, so check what the name might be copying.
+  // cheapest and strongest checks first, stop at the first hit.
+  private async imitation(repo: RepoRef, data: RepoJson, lang: string | undefined, id: { claims: RepoIdentity[]; guessed: RepoIdentity[] }, soft: Soft): Promise<Imitation> {
+    const embeds = await soft(this.embeddedAddress(repo), 'name check', undefined);
+    if (embeds) return { embeds };
+
+    // the repo owner sets its language, so it only ever saves time on repos that check out.
+    // anything still unsettled here gets the npm check and every other registry too.
+    const npmHit = await soft(this.npmLookalike(repo), 'look-alike check', undefined);
+    if (npmHit) return { lookalikeOf: npmHit };
+    const rest = await soft(this.guesses(repo, id.claims, (r) => !this.speaks(r, lang)), 'registry lookup', [] as RepoIdentity[]);
+    const lookalikeOf = await soft(this.registryLookalike(repo, [...id.guessed, ...rest]), 'look-alike check', undefined);
+    if (lookalikeOf) return { lookalikeOf };
+
+    // search is capped at 10 req/min unauthenticated, so it's the last resort
+    const similarRepo = await soft(this.similar(repo, data.stargazers_count ?? 0), 'clone check', undefined);
+    return similarRepo ? { similarRepo } : {};
+  }
+
+  /** unknown language = could be anything, so don't rule a registry out */
+  private speaks(r: Registry, lang: string | undefined): boolean {
+    return !lang || r.languages.includes(lang);
+  }
+
+  // the repo says "I'm package N" in package.json / pyproject.toml / Cargo.toml / composer.json.
+  // raw fetches are free (no api quota), so all manifests are read regardless of language:
+  // impersonators copy manifests into repos of any shape.
+  private async claims(repo: RepoRef): Promise<RepoIdentity[]> {
+    const found = await Promise.all(
+      this.registries.map(async (r) => {
+        if (!r.manifest) return undefined;
+        const text = await this.gh.rawText(repo, r.manifest);
+        const name = text && r.claimedName(text);
+        return name ? this.judge(r, name, repo, r.manifest, true) : undefined;
+      }),
+    );
+    return found.filter((x): x is RepoIdentity => !!x);
+  }
+
+  // registry lookups are real api calls (packagist and crates.io responses can be 0.5-1MB),
+  // so callers pick which registries are worth asking
+  private async guesses(repo: RepoRef, claims: readonly RepoIdentity[], pick: (r: Registry) => boolean): Promise<RepoIdentity[]> {
+    const found = await Promise.all(
+      this.registries
+        .filter(pick)
+        .map((r) => {
+          const name = r.guess(repo);
+          if (claims.some((c) => c.registry === r.id && r.same(c.name, name))) return undefined;
+          return this.judge(r, name, repo, 'repo name', false);
+        }),
+    );
+    return found.filter((x): x is RepoIdentity => !!x);
+  }
+
+  private async judge(r: Registry, name: string, repo: RepoRef, via: string, claimed: boolean): Promise<RepoIdentity | undefined> {
+    const pkg = await r.lookup(name);
+    if (!pkg) return claimed ? { registry: r.id, name, via, status: 'unregistered' } : undefined;
+    const id = { registry: r.id, name: pkg.name, via };
+    if (pkg.repos.some((x) => sameRepo(x, repo))) return { ...id, status: 'confirmed' };
+    let official = pkg.repos[0];
+    if (!official) return undefined;
+    // registry metadata often still has the old name after a rename. only worth an api call for real claims.
+    if (claimed) official = (await this.gh.canonical(official)) ?? official;
+    return sameRepo(official, repo) ? { ...id, status: 'confirmed' } : { ...id, status: 'denied', officialRepo: official };
+  }
+
+  // someone/https-github.com-berriai-litellm. works for any language, not just npm projects.
+  private async embeddedAddress(repo: RepoRef): Promise<RepoRef | undefined> {
+    const rest = EMBEDDED_ADDRESS.exec(repo.repo)?.[1];
+    if (!rest) return undefined;
+    // owners can contain '-', so "berriai-litellm" could split more than one way. try a few.
+    const splits = [...rest.matchAll(/[-_.]/g)].map((m) => m.index).filter((i) => i > 0 && i < rest.length - 1).slice(0, 3);
+    for (const i of splits) {
+      const owner = rest.slice(0, i);
+      if (!OWNER.test(owner)) continue;
+      const found = await this.gh.canonical({ owner, repo: rest.slice(i + 1) });
+      if (found && !sameRepo(found, repo)) return found;
+    }
+    return undefined;
+  }
+
+  // e.g. someone/axois, someone/axios-official, someone/zod. one bulk npm call, no github quota.
+  private async npmLookalike(repo: RepoRef): Promise<RepoFacts['lookalikeOf']> {
+    const name = repo.repo;
+    const candidates = typoCandidates(name, BULK_LIMIT * 2 - 1);
+    const exactOk = /^[a-z0-9][a-z0-9._-]*$/.test(name);
+    const counts = await this.npm.weeklyDownloads(exactOk ? [name, ...candidates] : candidates);
+
+    const exact = counts.get(name);
+    const hit =
+      exact !== undefined && exact >= LOOKALIKE_MIN_WEEKLY
+        ? { name, downloads: { count: exact, period: 'week' as const } }
+        : mostPopular(candidates, counts, LOOKALIKE_MIN_WEEKLY, name);
+    if (!hit) return undefined;
+
+    const m = await this.npm.manifest(hit.name);
+    let official = m && declaredRepo(m).ref;
+    // only flag when the package's own repo has the same name (axios -> axios/axios).
+    // generic names like `config` live in differently named repos, so they're skipped.
+    if (!official || official.repo !== hit.name || official.owner === repo.owner) return undefined;
+    official = (await this.gh.canonical(official)) ?? official;
+    if (sameRepo(official, repo)) return undefined;
+    return { registry: 'npm', name: hit.name, officialRepo: official, downloads: hit.downloads, exact: hit.name === name };
+  }
+
+  // same idea for the other registries, using the guesses already made. they have no bulk
+  // download stats, so the real repo's star count stands in for popularity.
+  private async registryLookalike(repo: RepoRef, guessed: readonly RepoIdentity[]): Promise<RepoFacts['lookalikeOf']> {
+    for (const g of guessed) {
+      const official = g.officialRepo;
+      if (g.registry === 'npm' || g.status !== 'denied' || !official || official.repo !== repo.repo || official.owner === repo.owner) continue;
+      const stars = (await this.deps.stars(official)) ?? 0;
+      if (stars < CLONE_MIN_STARS) continue;
+      const canon = (await this.gh.canonical(official)) ?? official;
+      if (!sameRepo(canon, repo)) return { registry: g.registry, name: g.name, officialRepo: canon, exact: true };
+    }
+    return undefined;
+  }
+
+  private async similar(repo: RepoRef, stars: number) {
+    const min = Math.max(CLONE_MIN_STARS, CLONE_STAR_RATIO * (stars + 1));
+    return (await this.gh.mostStarredNamed(repo.repo)).find((c) => c.repo.owner !== repo.owner && c.stars >= min);
+  }
+}
+
+function basics(data: RepoJson, repo: RepoRef, requested: RepoRef) {
+  const parent = data.parent && ref(data.parent.full_name);
+  return {
+    kind: 'github' as const,
+    exists: true,
+    repo,
+    ...(!sameRepo(repo, requested) && { renamedFrom: requested }),
+    ...(data.fork && { fork: parent ? { parent } : {} }),
+    ...(data.archived && { archived: true }),
+    ...(data.created_at && { createdAt: data.created_at, ageDays: Math.floor((Date.now() - Date.parse(data.created_at)) / DAY) }),
+    ...(data.stargazers_count !== undefined && { stars: data.stargazers_count }),
+  };
+}
+
+const ORDER = { confirmed: 0, denied: 1, unregistered: 2 } as const;
+const best = (ids: readonly RepoIdentity[]) => [...ids].sort((a, b) => ORDER[a.status] - ORDER[b.status])[0];

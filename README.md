@@ -1,0 +1,183 @@
+# trueorigin
+
+Checks whether a package or repo is the official source before you (or your coding agent) install it.
+
+AI agents install packages and clone repos all the time, sometimes from names they made up. Attackers know this and publish typosquats, register hallucinated names, and push look-alike copies of popular repos to GitHub. Most supply chain tools check that a package matches the repo it *claims*. trueorigin checks whether that claim is true in the first place.
+
+```
+$ trueorigin check https://github.com/BerriAI/litellm
+OFFICIAL  github.com/berriai/litellm
+  Official source of PyPI "litellm".
+    ok    github.com/berriai/litellm, 65.4k stars, created 2023-07-27
+    ok    PyPI "litellm" lists this repo as its source
+
+$ trueorigin check axois
+NOT OFFICIAL  npm:axois
+  Removed by npm as malicious. Did you mean "axios"?
+  Official source: npm:axios
+    fail  npm removed this package for security reasons; only a placeholder remains
+    warn  Name is close to popular package "axios" (155.8M/week)
+
+$ trueorigin check -q https://github.com/someone/https-github.com-BerriAI-litellm
+NOT OFFICIAL  github.com/someone/https-github.com-berriai-litellm
+  Copies the identity of "litellm". The official source is github.com/berriai/litellm.
+  Official source: github.com/berriai/litellm
+```
+
+## Install
+
+```sh
+npm install -g trueorigin
+# or just
+npx trueorigin check <name-or-url>
+```
+
+Node 20+. No runtime dependencies.
+
+## Usage
+
+```sh
+trueorigin check axios
+trueorigin check @babel/core@7.24.0
+trueorigin check pypi:requests
+trueorigin check cargo:serde
+trueorigin check https://github.com/axios/axios
+trueorigin check -q axios                    # just the answer
+trueorigin check -d axios                    # also the detailed level
+trueorigin check axios lodash zod --json
+
+# check, then hand off to npm
+trueorigin npm install axios
+trueorigin --block npm install      # checks everything in package.json, stops on bad results
+```
+
+Exit codes: `0` official, `2` can't confirm, `3` not official or doesn't exist, `1` error.
+
+Set `GITHUB_TOKEN` if you check a lot of GitHub repos, since the unauthenticated API limit is 60 requests/hour. `TRUEORIGIN_MODE=block` makes `--block` the default.
+
+## With AI coding agents
+
+### Claude Code hook
+
+Checks every install or clone Claude Code is about to run (`npm`, `pnpm`, `yarn`, `bun`, `npx`, `pip`, `uv`, `poetry`, `cargo`, `git clone`, `gh repo clone`) and blocks fakes before they run. Claude gets told what the real package is and usually fixes the command itself.
+
+Add this to `~/.claude/settings.json` (all projects) or `.claude/settings.json` (one project):
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [{ "type": "command", "command": "trueorigin hook claude-code", "timeout": 60 }]
+      }
+    ]
+  }
+}
+```
+
+Keep `PowerShell` in the matcher: on Windows, Claude Code usually runs commands through its PowerShell tool rather than Bash.
+
+What it does:
+
+- not official / doesn't exist: the command is denied, with the reason and the official source
+- can't confirm: the command goes ahead, with a note for Claude
+- everything else, including commands that don't install anything: no output, so your normal permission settings apply. The hook never approves anything on its own.
+- if trueorigin itself can't check (offline, rate limited), the command goes ahead. Set `TRUEORIGIN_HOOK_STRICT=1` to block instead.
+
+### MCP server
+
+Gives any MCP client a `verify_source` tool, so the agent can check a package or repo before suggesting or installing it.
+
+Claude Code (or put the JSON below in a `.mcp.json` file in your project, which also works from the VS Code extension):
+
+```sh
+claude mcp add trueorigin -- trueorigin mcp
+```
+
+Claude Desktop (`claude_desktop_config.json`), Cursor (`.cursor/mcp.json`) and most other clients:
+
+```json
+{
+  "mcpServers": {
+    "trueorigin": { "command": "trueorigin", "args": ["mcp"] }
+  }
+}
+```
+
+On Windows, global npm commands are `.cmd` files that many clients can't start directly. Use `"command": "cmd", "args": ["/c", "trueorigin", "mcp"]` there instead.
+
+Use both if you can. The MCP tool helps the agent pick the right package, the hook catches whatever still slips through.
+
+## What it covers
+
+| | package checks | repo checks |
+|---|---|---|
+| JavaScript (npm) | yes, with typo detection | yes |
+| Python (PyPI) | yes, with typo detection | yes |
+| Rust (crates.io) | yes, with typo detection | yes |
+| Ruby (RubyGems) | not yet | yes |
+| PHP (Packagist) | not yet | yes |
+| Go, C, anything else | n/a | forks, copies, track record |
+
+## Answers
+
+You get one of four answers, the evidence behind it, and the real package or repo when it's known:
+
+- **OFFICIAL**: this is the real one
+- **NOT OFFICIAL**: a copy, fork, typosquat or impersonation
+- **CAN'T CONFIRM**: no evidence either way. Only use it if you trust the author.
+- **DOESN'T EXIST**: no such package, often a made-up name or one the registry took down
+
+`-q` hides the evidence, `-d` adds the detailed level, and `--json` has everything for scripts and tools:
+
+| answer | detailed level |
+|---|---|
+| OFFICIAL | `VERIFIED_OFFICIAL` (signed build + repo confirm each other), `LIKELY_OFFICIAL` (package and repo point at each other, or very widely used) |
+| CAN'T CONFIRM | `UNKNOWN` |
+| NOT OFFICIAL | `SUSPICIOUS` (typosquat, fork, clone, removed, conflicting signals), `IMPERSONATION` (claims an identity the registry gives to someone else) |
+| DOESN'T EXIST | `NOT_FOUND` |
+
+## How it works
+
+The basic idea is that the real project's pieces point at each other, and they're controlled by different people. The registry says "my source is repo X". Repo X's manifest (package.json, pyproject.toml, Cargo.toml, composer.json) says "I'm package Y". If those agree, good. If something points at a repo that actually belongs to a different package, it's borrowing that package's identity.
+
+On top of that:
+
+- signed build provenance (SLSA/Sigstore), as verified by [deps.dev](https://deps.dev)
+- typo detection: generates likely misspellings and decoy variants (`axois`, `axios-official`, `real-axios`, `axioshq`). For npm they're looked up in one bulk call to the npm downloads API. PyPI and crates.io have no bulk stats, so the name is compared against their most downloaded packages instead ([top-pypi-packages](https://github.com/hugovk/top-pypi-packages), crates.io's own ranking). Works for package names and repo names.
+- names a registry took down, usually for malware (npm's security placeholders, and PyPI/crates.io removals via [ecosyste.ms](https://ecosyste.ms))
+- repo names that contain another repo's address (`https-github.com-BerriAI-litellm`)
+- GitHub metadata: forks, renames, archived repos, verified orgs, same-name repos with way more stars, and how long the repo has been around
+
+There's no AI in the decision. It's plain rules, so a README can't talk its way into a pass. More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## As a library
+
+```ts
+import { createTrueOrigin } from 'trueorigin';
+
+const result = await createTrueOrigin().verify('axios');
+console.log(result.verdict, result.canonical);
+```
+
+Output follows a versioned schema (`schemaVersion: "1"`).
+
+## Limitations
+
+- Official doesn't mean safe. A maintainer account can still get hijacked, so use this alongside a malware scanner (GuardDog) and a vulnerability scanner (OSV-Scanner).
+- Typo detection skips names shorter than 5 letters, where one-letter changes mostly hit unrelated packages. For PyPI and crates.io it only knows about the top 15,000 and top 500 packages respectively.
+- No typo detection for scoped npm packages yet.
+- Websites can't be checked yet, only packages and GitHub repos.
+- Small packages with no repo or provenance usually come back `UNKNOWN`.
+
+## Roadmap
+
+- official website cross-check, RubyGems/Packagist package checks, Maven/NuGet, `pip install -r` files
+- Claude Code plugin (one-step install, plus hooks on file writes and prompts), shell integration, pre-commit hook, GitHub Action
+- public dataset of real vs. fake packages with accuracy numbers
+- HTTP API, Docker Hub, Hugging Face, VS Code Marketplace, n8n community nodes, browser extension
+
+## License
+
+Apache-2.0. Copyright 2026 Brenda Moragwa Ondieki.

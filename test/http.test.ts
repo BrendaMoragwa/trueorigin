@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { assertAllowed, FetchHttpClient } from '../src/adapters/http.js';
+
+function fakeFetch(handler: (url: URL, init: RequestInit) => Response) {
+  const seen: { url: string; headers: Record<string, string> }[] = [];
+  const fn = (async (input: URL | RequestInfo, init: RequestInit = {}) => {
+    const url = new URL(String(input));
+    seen.push({ url: url.href, headers: init.headers as Record<string, string> });
+    return handler(url, init);
+  }) as typeof fetch;
+  return { fn, seen };
+}
+
+describe('http hardening', () => {
+  it('allows only fixed HTTPS API hosts', () => {
+    assert.doesNotThrow(() => assertAllowed(new URL('https://registry.npmjs.org/x')));
+    for (const bad of ['http://registry.npmjs.org/x', 'https://evil.com/', 'https://registry.npmjs.org:8443/x', 'https://u:p@api.github.com/', 'https://169.254.169.254/']) {
+      assert.throws(() => assertAllowed(new URL(bad)), bad);
+    }
+  });
+
+  it('sends the GitHub token to api.github.com only', async () => {
+    const { fn, seen } = fakeFetch(() => new Response('{}'));
+    const http = new FetchHttpClient({ fetch: fn, githubToken: 'secret' });
+    await http.get('https://api.github.com/repos/a/b');
+    await http.get('https://raw.githubusercontent.com/a/b/HEAD/package.json');
+    assert.equal(seen[0]?.headers.authorization, 'Bearer secret');
+    assert.equal(seen[1]?.headers.authorization, undefined);
+  });
+
+  it('refuses redirects to non-allowlisted hosts', async () => {
+    const { fn } = fakeFetch(() => new Response(null, { status: 302, headers: { location: 'https://evil.com/steal' } }));
+    await assert.rejects(new FetchHttpClient({ fetch: fn }).get('https://api.github.com/repos/a/b'), /non-allowlisted/);
+  });
+
+  it('caps response size', async () => {
+    const { fn } = fakeFetch(() => new Response('x'.repeat(2048)));
+    await assert.rejects(new FetchHttpClient({ fetch: fn, maxBytes: 1024 }).get('https://api.deps.dev/v3/x'), /exceeded/);
+  });
+
+  it('dedupes concurrent identical requests', async () => {
+    const { fn, seen } = fakeFetch(() => new Response('{}'));
+    const http = new FetchHttpClient({ fetch: fn });
+    await Promise.all([http.get('https://api.deps.dev/v3/a'), http.get('https://api.deps.dev/v3/a')]);
+    assert.equal(seen.length, 1);
+  });
+});

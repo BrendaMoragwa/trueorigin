@@ -1,0 +1,232 @@
+// one shape for every package registry: look a package up, get the repos it says it comes from,
+// and read the name a repo claims for itself from its manifest file.
+
+import { normalizePypi } from '../core/purl.js';
+import { parseRepoUrl, repoSlug } from '../core/repo.js';
+import { validName } from '../core/subject.js';
+import type { Downloads, HttpClient, PackageEcosystem, RegistryId, RepoRef } from '../core/types.js';
+import { getJson } from './http.js';
+import { declaredRepo, EXACT_VERSION, type NpmRegistry } from './npm.js';
+
+export interface RegistryPackage {
+  name: string;
+  /** the asked-for version, or the latest when none was asked for (or it doesn't exist) */
+  version?: string;
+  /** an exact version was asked for and the registry doesn't have it */
+  versionMissing?: boolean;
+  /** when the registry response already includes it (crates.io does) */
+  downloads?: Downloads;
+  /** declared source repos, most specific field first */
+  repos: RepoRef[];
+  /** declared repo url that isn't github */
+  rawRepo?: string;
+  deprecated?: boolean;
+  /** registry advertises a build attestation (deps.dev may not have verified it yet) */
+  attested?: boolean;
+  /** npm's "0.0.1-security" placeholder for removed malware */
+  securityHolder?: boolean;
+}
+
+export interface Registry {
+  readonly id: RegistryId;
+  /** file in a repo that declares the package name. gems use .gemspec (ruby code), so no manifest. */
+  readonly manifest?: string;
+  /** look for the manifest in <name>/ too (cargo and python workspaces often lay it out that way) */
+  readonly nestedManifest: boolean;
+  /** deps.dev system, when deps.dev verifies this registry's attestations */
+  readonly provenanceSystem?: 'npm' | 'pypi';
+  /** GitHub "primary language" values worth guessing package names for */
+  readonly languages: readonly string[];
+  claimedName(file: string): string | undefined;
+  lookup(name: string, version?: string): Promise<RegistryPackage | undefined>;
+  same(a: string, b: string): boolean;
+  /** name to try when all we have is the repo */
+  guess(repo: RepoRef): string;
+}
+
+/** github repos from a list of urls, deduped, in order */
+export function reposFrom(urls: readonly (string | null | undefined)[]): RepoRef[] {
+  const out: RepoRef[] = [];
+  for (const u of urls) {
+    const r = u ? parseRepoUrl(u) : undefined;
+    if (r && !out.some((o) => repoSlug(o) === repoSlug(r))) out.push(r);
+  }
+  return out;
+}
+
+/** `name = "x"` from one of the given [sections] of a toml file. good enough for manifests. */
+export function tomlName(text: string, sections: readonly string[]): string | undefined {
+  let section = '';
+  for (const line of text.split(/\r?\n/)) {
+    const header = /^\s*\[([^\]]+)\]\s*(?:#.*)?$/.exec(line);
+    if (header) {
+      section = header[1]!.trim();
+      continue;
+    }
+    if (!sections.includes(section)) continue;
+    const m = /^\s*name\s*=\s*["']([^"']+)["']/.exec(line);
+    if (m) return m[1];
+  }
+  return undefined;
+}
+
+function jsonName(text: string): string | undefined {
+  try {
+    const j = JSON.parse(text) as { name?: unknown; private?: unknown; workspaces?: unknown };
+    // private or workspaces = monorepo root, which isn't the package itself
+    return typeof j.name === 'string' && j.private !== true && !j.workspaces ? j.name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// a repo's manifest is attacker-controlled. a "name" that isn't a valid package name (say, an
+// instruction aimed at whatever AI reads our output) is treated as no name at all.
+const COMPOSER_NAME = /^[a-z0-9][a-z0-9_.-]*\/[a-z0-9][a-z0-9_.-]*$/i;
+const onlyValid = (eco: PackageEcosystem) => (name: string | undefined) => (name && validName(eco, name) ? name : undefined);
+
+const enc = encodeURIComponent;
+
+export class NpmSource implements Registry {
+  readonly id = 'npm' as const;
+  readonly manifest = 'package.json';
+  readonly nestedManifest = false; // npm has repository.directory for that
+  readonly provenanceSystem = 'npm' as const;
+  readonly languages = ['javascript', 'typescript'];
+  constructor(private readonly npm: NpmRegistry) {}
+  claimedName = (t: string) => onlyValid('npm')(jsonName(t));
+  same = (a: string, b: string) => a === b;
+  guess = (r: RepoRef) => r.repo;
+  async lookup(name: string, version?: string): Promise<RegistryPackage | undefined> {
+    const m = await this.npm.manifest(name, version);
+    if (!m) return undefined;
+    const { ref, raw } = declaredRepo(m);
+    return {
+      name: m.name,
+      version: m.version,
+      // manifest() falls back to latest; only exact versions count as missing (tags and ranges move)
+      ...(version && EXACT_VERSION.test(version) && m.version !== version && { versionMissing: true }),
+      repos: ref ? [ref] : [],
+      ...(raw && { rawRepo: raw }),
+      ...(m.deprecated ? { deprecated: true } : {}),
+      ...(m.dist?.attestations ? { attested: true } : {}),
+      ...(/-security$/.test(m.version) && ref?.owner === 'npm' && ref.repo === 'security-holder' && { securityHolder: true }),
+    };
+  }
+}
+
+interface PypiJson {
+  info: { name: string; version?: string; project_urls?: Record<string, string> | null; home_page?: string | null; download_url?: string | null; yanked?: boolean };
+}
+
+export class PypiSource implements Registry {
+  readonly id = 'pypi' as const;
+  readonly manifest = 'pyproject.toml';
+  readonly nestedManifest = true;
+  readonly provenanceSystem = 'pypi' as const;
+  readonly languages = ['python', 'jupyter notebook'];
+  constructor(private readonly http: HttpClient) {}
+  claimedName = (t: string) => onlyValid('pypi')(tomlName(t, ['project', 'tool.poetry']));
+  same = (a: string, b: string) => normalizePypi(a) === normalizePypi(b);
+  guess = (r: RepoRef) => r.repo;
+  async lookup(name: string, version?: string): Promise<RegistryPackage | undefined> {
+    const pinned = version ? await getJson<PypiJson>(this.http, `https://pypi.org/pypi/${enc(name)}/${enc(version)}/json`) : undefined;
+    const j = pinned ?? (await getJson<PypiJson>(this.http, `https://pypi.org/pypi/${enc(name)}/json`));
+    if (!j) return undefined;
+    const urls = j.info.project_urls ?? {};
+    // "Source"/"Repository" style keys first, then everything else
+    const keyed = Object.entries(urls).sort(([a], [b]) => rank(a) - rank(b)).map(([, u]) => u);
+    return {
+      name: j.info.name,
+      ...(j.info.version && { version: j.info.version }),
+      ...(version && !pinned && { versionMissing: true }),
+      repos: reposFrom([...keyed, j.info.home_page, j.info.download_url]),
+    };
+  }
+}
+
+const rank = (key: string) => (/source|repo|code|github/i.test(key) ? 0 : 1);
+
+interface CrateJson {
+  crate: { name: string; max_stable_version?: string | null; max_version?: string; repository?: string | null; homepage?: string | null; recent_downloads?: number | null };
+}
+
+export class CargoSource implements Registry {
+  readonly id = 'cargo' as const;
+  readonly manifest = 'Cargo.toml';
+  readonly nestedManifest = true;
+  readonly languages = ['rust'];
+  constructor(private readonly http: HttpClient) {}
+  claimedName = (t: string) => onlyValid('cargo')(tomlName(t, ['package']));
+  // crates.io treats - and _ as the same, case-insensitively
+  same = (a: string, b: string) => a.toLowerCase().replace(/_/g, '-') === b.toLowerCase().replace(/_/g, '-');
+  guess = (r: RepoRef) => r.repo;
+  async lookup(name: string, version?: string): Promise<RegistryPackage | undefined> {
+    const [j, exact] = await Promise.all([
+      getJson<CrateJson>(this.http, `https://crates.io/api/v1/crates/${enc(name)}`),
+      version ? getJson<{ version?: unknown }>(this.http, `https://crates.io/api/v1/crates/${enc(name)}/${enc(version)}`) : undefined,
+    ]);
+    if (!j) return undefined;
+    const c = j.crate;
+    // like the other registries: the asked-for version if it exists, otherwise the latest
+    const found = !!version && !!exact?.version;
+    const resolved = found ? version : (c.max_stable_version ?? c.max_version);
+    const downloads = c.recent_downloads ? { count: c.recent_downloads, period: 'quarter' as const } : undefined; // "recent" = 90 days
+    return {
+      name: c.name,
+      ...(resolved && { version: resolved }),
+      ...(version && !found && { versionMissing: true }),
+      ...(downloads && { downloads }),
+      repos: reposFrom([c.repository, c.homepage]),
+    };
+  }
+}
+
+interface GemJson {
+  name: string;
+  version?: string;
+  source_code_uri?: string | null;
+  homepage_uri?: string | null;
+  bug_tracker_uri?: string | null;
+}
+
+export class GemSource implements Registry {
+  readonly id = 'gem' as const;
+  readonly nestedManifest = false;
+  readonly languages = ['ruby'];
+  constructor(private readonly http: HttpClient) {}
+  claimedName = () => undefined;
+  same = (a: string, b: string) => a === b;
+  guess = (r: RepoRef) => r.repo;
+  async lookup(name: string) {
+    const j = await getJson<GemJson>(this.http, `https://rubygems.org/api/v1/gems/${enc(name)}.json`);
+    if (!j) return undefined;
+    return { name: j.name, ...(j.version && { version: j.version }), repos: reposFrom([j.source_code_uri, j.homepage_uri, j.bug_tracker_uri]) };
+  }
+}
+
+interface PackagistJson {
+  packages?: Record<string, { version?: string; source?: { url?: string }; homepage?: string; support?: { source?: string } }[]>;
+}
+
+export class ComposerSource implements Registry {
+  readonly id = 'composer' as const;
+  readonly manifest = 'composer.json';
+  readonly nestedManifest = false;
+  readonly languages = ['php'];
+  constructor(private readonly http: HttpClient) {}
+  claimedName = (t: string) => {
+    const n = jsonName(t);
+    return n && COMPOSER_NAME.test(n) ? n : undefined;
+  };
+  same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  guess = (r: RepoRef) => `${r.owner}/${r.repo}`;
+  async lookup(name: string) {
+    if (!/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i.test(name)) return undefined;
+    const [vendor, pkg] = name.toLowerCase().split('/');
+    const j = await getJson<PackagistJson>(this.http, `https://repo.packagist.org/p2/${enc(vendor!)}/${enc(pkg!)}.json`);
+    const latest = j?.packages?.[name.toLowerCase()]?.[0];
+    if (!latest) return undefined;
+    return { name: name.toLowerCase(), ...(latest.version && { version: latest.version }), repos: reposFrom([latest.source?.url, latest.support?.source, latest.homepage]) };
+  }
+}

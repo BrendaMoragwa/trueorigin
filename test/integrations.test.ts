@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { PassThrough } from 'node:stream';
+import { describe, it } from 'node:test';
+import { claudeCodeHook, failureOutput } from '../src/integrations/claude-hook.js';
+import { McpServer, serveStdio } from '../src/integrations/mcp.js';
+import { createTrueOrigin } from '../src/index.js';
+import { FakeHttp, manifest, router } from './helpers.js';
+
+const raw = (repo: string, name: string) => ({ [`raw.githubusercontent.com/${repo}/HEAD/package.json`]: { name } });
+const engine = (route = router(
+  {
+    'registry.npmjs.org/axios/latest': manifest('axios', 'axios/axios'),
+    'registry.npmjs.org/axois/latest': manifest('axois', 'evil/axois'),
+    'registry.npmjs.org/mystery/latest': manifest('mystery'),
+    ...raw('axios/axios', 'axios'),
+    ...raw('evil/axois', 'axois'),
+  },
+  { axios: 1e8, axois: 20, mystery: 5 },
+)) => createTrueOrigin({ http: new FakeHttp(route) });
+
+const bash = (command: string) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: '.' });
+const parse = (out: string | undefined) => (out ? (JSON.parse(out) as { hookSpecificOutput: Record<string, string> }).hookSpecificOutput : undefined);
+
+describe('claude code hook', () => {
+  it('stays silent for clean installs and unrelated commands (never says allow)', async () => {
+    assert.equal(await claudeCodeHook(engine, bash('npm install axios')), undefined);
+    assert.equal(await claudeCodeHook(engine, bash('npm test && ls')), undefined);
+    assert.equal(await claudeCodeHook(engine, { hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: {} }), undefined);
+  });
+
+  it('checks the PowerShell tool too (what claude code uses on windows)', async () => {
+    // the exact command from a real windows session that slipped past a Bash-only hook
+    const ps = { hook_event_name: 'PreToolUse', tool_name: 'PowerShell', tool_input: { command: 'npm install axois' } };
+    assert.equal(parse(await claudeCodeHook(engine, ps))?.permissionDecision, 'deny');
+  });
+
+  it('denies a typosquat and tells claude the real one', async () => {
+    const out = parse(await claudeCodeHook(engine, bash('npm i axios axois')));
+    assert.equal(out?.permissionDecision, 'deny');
+    assert.match(out!.permissionDecisionReason!, /npm:axois/);
+    assert.match(out!.permissionDecisionReason!, /Official source: npm:axios/);
+    assert.doesNotMatch(out!.permissionDecisionReason!, /npm:axios:/); // the real one isn't listed as a problem
+  });
+
+  it('adds a note for claude, without blocking, when it cannot confirm', async () => {
+    const out = parse(await claudeCodeHook(engine, bash('npm i mystery')));
+    assert.equal(out?.permissionDecision, undefined);
+    assert.match(out!.additionalContext!, /npm:mystery: no evidence it is the official source/);
+  });
+
+  it('fails open by default and closed in strict mode', async () => {
+    const offline = engine(() => 503);
+    assert.match(parse(await claudeCodeHook(() => offline, bash('npm i axios')))!.additionalContext!, /could not verify/);
+    assert.equal(parse(await claudeCodeHook(() => offline, bash('npm i axios'), { strict: true }))?.permissionDecision, 'deny');
+    assert.equal(failureOutput('boom', {}), undefined);
+    assert.equal(parse(failureOutput('boom', { strict: true }))?.permissionDecision, 'deny');
+  });
+
+  it('even strict mode does not block over redirections or junk tokens', async () => {
+    const offline = engine(() => 503);
+    // only real package names reach the (failing) network; "log.txt" and "2>&1" never do
+    const out = parse(await claudeCodeHook(() => offline, bash('npm i axios 2>&1 > log.txt'), { strict: true }));
+    assert.match(out!.permissionDecisionReason!, /^- axios: /m);
+    assert.doesNotMatch(out!.permissionDecisionReason!, /log\.txt|2>/);
+  });
+
+  it('labels each problem with the right name when the command repeats a package', async () => {
+    const out = parse(await claudeCodeHook(engine, bash('npm i axios axois && npm i axois')));
+    assert.equal((out!.permissionDecisionReason!.match(/npm:axois/g) ?? []).length, 1);
+  });
+
+  it('does not build an engine for commands that install nothing', async () => {
+    let built = 0;
+    await claudeCodeHook(() => (built++, engine()), bash('npm test && git status'));
+    assert.equal(built, 0);
+  });
+});
+
+describe('mcp server', () => {
+  const server = () => new McpServer(engine(), '0.1.0');
+  const call = async (s: McpServer, msg: unknown) => JSON.parse((await s.handleLine(JSON.stringify(msg)))!);
+
+  it('negotiates the protocol version', async () => {
+    const s = server();
+    const known = await call(s, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } });
+    assert.equal(known.result.protocolVersion, '2025-03-26');
+    assert.deepEqual(known.result.capabilities, { tools: {} });
+    const unknown = await call(s, { jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '1999-01-01' } });
+    assert.equal(unknown.result.protocolVersion, '2025-06-18');
+  });
+
+  it('lists and runs verify_source', async () => {
+    const s = server();
+    const list = await call(s, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    assert.equal(list.result.tools[0].name, 'verify_source');
+    const res = await call(s, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'verify_source', arguments: { sources: ['axios', 'axois'] } } });
+    assert.match(res.result.content[0].text, /^OFFICIAL {2}npm:axios/m);
+    assert.match(res.result.content[0].text, /^NOT OFFICIAL {2}npm:axois/m);
+    assert.equal(res.result.structuredContent.results[1].canonical, 'pkg:npm/axios');
+  });
+
+  it('reports bad arguments as tool errors and bad calls as protocol errors', async () => {
+    const s = server();
+    const bad = await call(s, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'verify_source', arguments: { sources: [] } } });
+    assert.equal(bad.result.isError, true);
+    assert.equal((await call(s, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'nope' } })).error.code, -32602);
+    assert.equal((await call(s, { jsonrpc: '2.0', id: 3, method: 'nope/nope' })).error.code, -32601);
+    assert.equal(JSON.parse((await s.handleLine('{not json'))!).error.code, -32700);
+  });
+
+  it('ignores notifications', async () => {
+    assert.equal(await server().handleLine(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })), undefined);
+  });
+
+  it('speaks newline-delimited json over stdio', async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const lines: string[] = [];
+    output.on('data', (d: Buffer) => lines.push(...d.toString().split('\n').filter(Boolean)));
+    const done = serveStdio(server(), input, output);
+    input.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
+    input.end(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' })}\n`);
+    await done;
+    assert.equal(lines.length, 2);
+    assert.ok(lines.every((l) => JSON.parse(l).jsonrpc === '2.0'));
+  });
+});

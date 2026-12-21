@@ -1,0 +1,173 @@
+// verdict rules. order matters: negative signals are checked before positive ones,
+// otherwise a self-consistent typosquat would pass as official.
+
+import { fmtCount, fmtDownloads, perWeek } from './popularity.js';
+import { githubPurl, packagePurl, REGISTRY_LABEL } from './purl.js';
+import { repoDisplay, sameRepo } from './repo.js';
+import { q } from './sanitize.js';
+import type { Decision, Evidence, Facts, PackageFacts, RepoFacts, Strength, Subject, VerdictLevel } from './types.js';
+
+// downloads per week; below this popularity doesn't tell us much
+const WIDELY_USED = 100_000;
+const PERIOD_WORD = { week: 'week', month: 'month', quarter: '90 days' } as const;
+
+// repos in languages we don't have a registry for (go, c, ...) can still be judged by track record.
+// stars can be bought, but not thousands of them on a repo that's been around for years.
+const ESTABLISHED_STARS = 5000;
+const ESTABLISHED_DAYS = 365;
+
+const UNCONFIRMED = "Can't confirm this is the official source. Only use it if you trust the author.";
+
+export function decide(subject: Subject, facts: Facts): Decision {
+  return facts.kind === 'package' ? decidePackage(subject, facts) : decideRepo(facts);
+}
+
+const out = (verdict: VerdictLevel, strength: Strength, summary: string, evidence: Evidence[], canonical?: string): Decision =>
+  canonical ? { verdict, strength, canonical, summary, evidence } : { verdict, strength, summary, evidence };
+
+function decidePackage(subject: Subject, f: PackageFacts): Decision {
+  const ev: Evidence[] = [];
+  const name = q(subject.name);
+  const reg = REGISTRY_LABEL[f.registry];
+  const purl = (n: string) => packagePurl(f.registry, n);
+  const look = f.lookalike;
+  const lookPurl = look && purl(look.name);
+  const addLookEv = () => {
+    if (!look) return;
+    const age = look.subjectAgeDays === undefined ? '' : `, and this package is only ${look.subjectAgeDays} days old`;
+    ev.push({ check: 'lookalike', result: 'warn', detail: `Name is close to popular package ${q(look.name)} (${fmtDownloads(look.downloads)})${age}` });
+  };
+
+  if (!f.exists) {
+    ev.push({ check: 'registry', result: 'fail', detail: `${name} is not published on ${reg}` });
+    if (f.removed) ev.push({ check: 'removed', result: 'fail', detail: `${reg} took down a package with this name (usually done for malware)` });
+    addLookEv();
+    const gone = f.removed ? `Package was taken down by ${reg}.` : `Package does not exist on ${reg}.`;
+    return look
+      ? out('NOT_FOUND', 'strong', `${gone} Did you mean ${q(look.name)}?`, ev, lookPurl)
+      : out('NOT_FOUND', 'strong', f.removed ? gone : `${gone} It may be a made-up name.`, ev);
+  }
+
+  if (f.securityHolder) {
+    ev.push({ check: 'registry', result: 'fail', detail: 'npm removed this package for security reasons; only a placeholder remains' });
+    addLookEv();
+    return look
+      ? out('SUSPICIOUS', 'strong', `Removed by npm as malicious. Did you mean ${q(look.name)}?`, ev, lookPurl)
+      : out('SUSPICIOUS', 'strong', 'Removed by npm for security reasons.', ev);
+  }
+
+  if (f.missingVersion) {
+    const latest = f.version ? ` The latest is ${q(f.version)}.` : '';
+    ev.push({ check: 'version', result: 'fail', detail: `${reg} has no version ${q(f.missingVersion)} of ${name}` });
+    return out('NOT_FOUND', 'strong', `Version ${q(f.missingVersion)} of ${name} doesn't exist.${latest}`, ev, purl(subject.name));
+  }
+
+  ev.push({ check: 'registry', result: 'pass', detail: `Published on ${reg}${f.version ? ` (version ${q(f.version)})` : ''}` });
+  if (f.downloads) ev.push({ check: 'popularity', result: 'info', detail: `${fmtCount(f.downloads.count)} downloads in the last ${PERIOD_WORD[f.downloads.period]}` });
+  if (f.deprecated) ev.push({ check: 'deprecated', result: 'warn', detail: 'This version is deprecated' });
+
+  // `verified` comes from deps.dev checking the sigstore bundle
+  const signed = f.provenance.filter((p) => p.verified && p.repo);
+  const repo = f.declaredRepo ?? signed[0]?.repo;
+  const provMatch = signed.some((p) => sameRepo(p.repo, repo));
+  // some orgs sign releases from a separate repo (litellm uses berriai/project-releaser). same owner is fine.
+  const provOwner = !provMatch && signed.find((p) => repo && p.repo?.owner === repo.owner);
+  const provConflict = !!f.declaredRepo && signed.length > 0 && !provMatch && !provOwner;
+
+  if (f.declaredRepo) ev.push({ check: 'declared-repo', result: 'info', detail: `${reg} lists source ${repoDisplay(f.declaredRepo)}` });
+  else if (f.declaredRepoRaw) ev.push({ check: 'declared-repo', result: 'warn', detail: `Source is not a GitHub repo: ${q(f.declaredRepoRaw)}` });
+  else ev.push({ check: 'declared-repo', result: 'warn', detail: 'No source repository declared' });
+
+  if (provMatch && repo) ev.push({ check: 'provenance', result: 'pass', detail: `Signed build provenance ties this version to ${repoDisplay(repo)}` });
+  else if (provOwner) ev.push({ check: 'provenance', result: 'pass', detail: `Signed build came from ${repoDisplay(provOwner.repo!)}, under the same owner` });
+  else if (provConflict) ev.push({ check: 'provenance', result: 'fail', detail: `Signed build came from ${repoDisplay(signed[0]!.repo!)}, not the declared repo` });
+  else if (f.provenanceClaimed) ev.push({ check: 'provenance', result: 'info', detail: 'Provenance published but not yet independently verified' });
+  else ev.push({ check: 'provenance', result: 'info', detail: 'No signed build provenance' });
+
+  const b = f.backlink;
+  if (b.status === 'match') ev.push({ check: 'backlink', result: 'pass', detail: `Source repo's ${f.manifest} names ${name}` });
+  else if (b.status === 'mismatch')
+    ev.push({
+      check: 'backlink',
+      result: b.confirmed ? 'fail' : 'warn',
+      detail: b.confirmed
+        ? `Source repo belongs to ${q(b.claimedName)}, and ${reg} ${q(b.claimedName)} confirms that repo`
+        : `Source repo's ${f.manifest} names ${q(b.claimedName)}, not ${name}`,
+    });
+  else if (b.status === 'inconclusive') ev.push({ check: 'backlink', result: 'info', detail: b.reason });
+
+  addLookEv();
+
+  if (b.status === 'mismatch' && b.confirmed)
+    return out('IMPERSONATION', 'strong', `Claims the source repo of ${q(b.claimedName)}. Use ${q(b.claimedName)} instead.`, ev, purl(b.claimedName));
+  if (provConflict) return out('SUSPICIOUS', 'moderate', 'Declared source and signed build source disagree.', ev);
+  if (look) return out('SUSPICIOUS', b.status === 'match' ? 'moderate' : 'strong', `Possible typosquat of ${q(look.name)}.`, ev, lookPurl);
+  // a typosquat usually has its own matching repo and even its own signed builds, so nothing
+  // below this line means much if the typo check didn't run
+  if (f.lookalikeUnchecked) {
+    ev.push({ check: 'lookalike', result: 'warn', detail: 'The typo check could not run' });
+    return out('UNKNOWN', 'weak', "The typo check couldn't run, so this can't be confirmed right now. Try again later.", ev);
+  }
+  if (provMatch && b.status !== 'mismatch')
+    return out('VERIFIED_OFFICIAL', b.status === 'match' ? 'strong' : 'moderate', `Signed build and source repo confirm this is the official ${name}.`, ev);
+  if (provOwner && b.status === 'match') return out('VERIFIED_OFFICIAL', 'moderate', `Signed build and source repo confirm this is the official ${name}.`, ev);
+  if (b.status === 'match' || provMatch) return out('LIKELY_OFFICIAL', 'moderate', 'Package and source repo point to each other.', ev);
+  if (b.status === 'mismatch') return out('SUSPICIOUS', 'weak', 'Declared source repo publishes a different package.', ev);
+  if (f.downloads && perWeek(f.downloads) >= WIDELY_USED) return out('LIKELY_OFFICIAL', 'weak', 'Widely used package. Its source repo could not be double-checked.', ev);
+  return out('UNKNOWN', 'weak', UNCONFIRMED, ev);
+}
+
+function decideRepo(f: RepoFacts): Decision {
+  const ev: Evidence[] = [];
+  if (!f.exists || !f.repo) return out('NOT_FOUND', 'strong', 'Repository does not exist or is private.', [{ check: 'repo', result: 'fail', detail: 'Repository not found' }]);
+
+  const here = f.repo;
+  ev.push({ check: 'repo', result: 'pass', detail: `${repoDisplay(here)}${f.stars !== undefined ? `, ${fmtCount(f.stars)} stars` : ''}${f.createdAt ? `, created ${f.createdAt.slice(0, 10)}` : ''}` });
+  if (f.renamedFrom) ev.push({ check: 'renamed', result: 'info', detail: `Moved from ${repoDisplay(f.renamedFrom)}` });
+  if (f.archived) ev.push({ check: 'archived', result: 'warn', detail: 'Repository is archived (no longer maintained)' });
+  if (f.orgVerified) ev.push({ check: 'owner', result: 'pass', detail: 'Owner is a GitHub-verified organization' });
+
+  const id = f.identity;
+  const idReg = id && REGISTRY_LABEL[id.registry];
+  if (id?.status === 'confirmed') ev.push({ check: 'identity', result: 'pass', detail: `${idReg} ${q(id.name)} lists this repo as its source` });
+  else if (id?.status === 'denied' && id.officialRepo)
+    ev.push({ check: 'identity', result: 'fail', detail: `${id.via} claims ${q(id.name)}, but ${idReg} lists ${repoDisplay(id.officialRepo)} as its source` });
+  else if (id?.status === 'unregistered') ev.push({ check: 'identity', result: 'info', detail: `${id.via} names ${q(id.name)}, which is not on ${idReg}` });
+
+  if (f.attestedPackages.length)
+    ev.push({ check: 'provenance', result: 'pass', detail: `Signed builds come from this repo: ${f.attestedPackages.slice(0, 3).map(q).join(', ')}` });
+  if (f.fork) ev.push({ check: 'fork', result: 'warn', detail: f.fork.parent ? `Fork of ${repoDisplay(f.fork.parent)}` : 'Repository is a fork' });
+  if (f.embeds) ev.push({ check: 'name', result: 'fail', detail: `Repo name contains the address of ${repoDisplay(f.embeds)}` });
+  const la = f.lookalikeOf;
+  if (la)
+    ev.push({
+      check: 'lookalike',
+      result: 'warn',
+      detail: `${la.exact ? 'Same name as' : 'Name looks like a variant of'} ${REGISTRY_LABEL[la.registry]} ${q(la.name)}${la.downloads ? ` (${fmtDownloads(la.downloads)})` : ''}, whose official repo is ${repoDisplay(la.officialRepo)}`,
+    });
+  if (f.similarRepo) ev.push({ check: 'lookalike', result: 'warn', detail: `Same name as ${repoDisplay(f.similarRepo.repo)} (${fmtCount(f.similarRepo.stars)} stars)` });
+
+  const parent = f.fork?.parent;
+  const forkOfOfficial = id?.status === 'denied' && sameRepo(parent, id.officialRepo);
+  const established = (f.stars ?? 0) >= ESTABLISHED_STARS && (f.ageDays ?? 0) >= ESTABLISHED_DAYS;
+
+  if (id?.status === 'denied' && id.officialRepo && !forkOfOfficial)
+    return out('IMPERSONATION', 'strong', `Copies the identity of ${q(id.name)}. The official source is ${repoDisplay(id.officialRepo)}.`, ev, githubPurl(id.officialRepo));
+  if (f.embeds) return out('SUSPICIOUS', 'strong', `Name copies the address of ${repoDisplay(f.embeds)}.`, ev, githubPurl(f.embeds));
+  if (f.attestedPackages.length) return out('VERIFIED_OFFICIAL', 'strong', 'Official source of signed packages.', ev);
+  if (id?.status === 'confirmed') return out('LIKELY_OFFICIAL', f.orgVerified ? 'strong' : 'moderate', `Official source of ${idReg} ${q(id.name)}.`, ev);
+  if (f.fork)
+    return parent
+      ? out('SUSPICIOUS', 'moderate', `This is a fork. The official project is ${repoDisplay(parent)}.`, ev, githubPurl(parent))
+      : out('SUSPICIOUS', 'weak', 'This is a fork, not the original project.', ev);
+  // a name clash isn't a copy when the repo has years of history and thousands of stars (gin vs gun)
+  if (la && !established) return out('SUSPICIOUS', 'moderate', `Not the official ${q(la.name)}. That lives at ${repoDisplay(la.officialRepo)}.`, ev, githubPurl(la.officialRepo));
+  if (f.similarRepo && !established) return out('SUSPICIOUS', 'moderate', `Possible clone of ${repoDisplay(f.similarRepo.repo)}.`, ev, githubPurl(f.similarRepo.repo));
+  // stars and a verified org are weak signals: they only count once every copy check has run.
+  // otherwise an attacker could burn through our rate limit and slip past.
+  if (f.checksIncomplete) return out('UNKNOWN', 'weak', "Some checks couldn't run (see below), so this can't be confirmed right now. Try again later.", ev);
+  if (established) return out('LIKELY_OFFICIAL', 'weak', `Long-running original project, though no package registry links to it.`, ev);
+  if (f.orgVerified) return out('LIKELY_OFFICIAL', 'weak', 'Owned by a GitHub-verified organization.', ev);
+  return out('UNKNOWN', 'weak', UNCONFIRMED, ev);
+}
+

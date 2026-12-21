@@ -1,0 +1,85 @@
+# Architecture
+
+## What it does
+
+Given a package name or repo URL, answer "is this the official source?" with the evidence behind the answer. It should be fast enough to run before every install.
+
+It doesn't detect malware or known vulnerabilities, and it doesn't try to prove code is safe. Other tools do that (GuardDog, OSV-Scanner). This only answers the identity question.
+
+## Layout
+
+```
+src/
+  core/       pure logic, no network: parsing, typo candidates, rules, policy, engine
+  adapters/
+    package.ts     one PackageAdapter for every package registry
+    registries.ts  Registry per registry (npm, pypi, cargo, gem, composer): lookups, manifest parsing
+    stats.ts       StatsSource: downloads + typo neighbours (npm bulk api, or top lists)
+    github.ts      GitHubAdapter: identify the repo, then check what its name imitates
+    depsdev.ts, ecosystems.ts, popular.ts, http.ts, cache.ts
+  integrations/
+    commands.ts    what a shell command would install or clone (npm, pip, cargo, git, ...)
+    claude-hook.ts Claude Code PreToolUse hook
+    mcp.ts         MCP server over stdio, no sdk
+  cli/        `check`, the npm install guard, `hook` and `mcp` entry points
+  index.ts    wires adapters into the engine
+```
+
+Flow: `parseSubject(input)` -> `adapter.collect(subject)` gives `Facts` -> `decide(subject, facts)` gives the verdict. `verifyMany` lets adapters `prefetch` shared data for a batch first.
+
+Adapters only collect facts. All the judgement is in `core/rules.ts`, which is pure and has the most tests. Adding a package registry means a `Registry` and a `StatsSource`; the adapter, rules and output stay the same.
+
+## Identity model
+
+```
+  npm package  --"my source is R"-->  repo R
+       ^                                |
+       +------"I am package N"----------+     (+ provenance: "built from R")
+```
+
+Who controls each signal:
+
+| signal | controlled by | can an impersonator fake it? |
+|---|---|---|
+| npm `repository` field | publisher | yes, it can point anywhere |
+| repo `package.json` name | repo owner | only in their own repo |
+| SLSA provenance | CI identity (OIDC) | only for their own repo |
+| downloads / stars | everyone | expensive |
+
+So if package P points at repo R, R says it's package N, and npm N also points at R, then P is borrowing N's identity, and that gives `IMPERSONATION`. Typosquats are usually fully self-consistent (their own repo and name), so the look-alike check runs before any positive verdict.
+
+Popularity alone can get a package to `LIKELY_OFFICIAL`, but never `VERIFIED_OFFICIAL`.
+
+## Output
+
+`Verdict`, schema version 1: `input`, `subject` (purl), `verdict`, `strength`, `canonical` (purl of the real thing, if known), `summary`, `evidence[]`, `checkedAt`. Breaking changes bump `schemaVersion`.
+
+`strength` is `strong`, `moderate` or `weak`. It's not a percentage on purpose: the rules assign it, nothing measures it. Real accuracy numbers will come from the dataset.
+
+## Security
+
+Everything fetched comes from people we don't trust, and agents read our output.
+
+- only a fixed set of HTTPS API hosts are contacted, re-checked on every redirect
+- 10s timeout, 8MB response cap
+- the GitHub token is only sent to api.github.com
+- nothing fetched is ever executed
+- control, ANSI and bidi characters are stripped from untrusted strings before printing
+- no AI in the decision path (see ADR-0001)
+- no runtime dependencies (see ADR-0002)
+
+## Performance
+
+- lookups for a check run in parallel
+- npm typo detection checks 100-250 candidates in one or two bulk requests. PyPI/crates.io compare locally against a cached top list (about 0.8MB for PyPI), so they cost nothing after the first check.
+- data sources are picked cheapest first: registries and deps.dev, then ecosyste.ms (5000 req/h, no key), then GitHub's API (60 req/h without a token) only when needed
+- ecosyste.ms's reverse lookup (packages claiming a repo) is deliberately not used: squatters claim real repos too, so it's a phone book, not proof
+- concurrent identical requests are deduped, plus a disk cache (6h for hits, 30min for 404s) that prunes itself
+- batches: `verifyMany` fetches downloads for a whole dependency list in one bulk call. A package with 10M+ weekly downloads skips the typo lookup, since nothing on npm is 100x bigger.
+- repo checks use GitHub's "primary language" to decide which registries to ask: a JavaScript repo never hits PyPI, Packagist and friends. Unknown language means all of them.
+- the imitation checks for a repo run cheapest and strongest first and stop at the first hit; GitHub search (10 req/min) is last
+- in practice: 25 real dependencies take about 2.3s cold, 1.4s cached
+
+## Testing
+
+`npm test` covers the pure rules, the parsers, the http hardening, the cache, output formatting, the install guard, and end-to-end engine runs against a fake network, including request budgets (how many calls a check is allowed to make). The plan is to add a public dataset of real and known-fake packages and publish the numbers.
