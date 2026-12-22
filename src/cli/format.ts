@@ -35,11 +35,14 @@ export interface FormatOptions {
   evidence?: boolean;
   /** the detailed level, e.g. "(likely official, moderate)" */
   level?: boolean;
+  /** where it came from, e.g. the manifest file in a scan */
+  from?: string;
 }
 
-export function formatVerdict(v: Verdict, { evidence = true, level = false }: FormatOptions = {}): string {
+export function formatVerdict(v: Verdict, { evidence = true, level = false, from }: FormatOptions = {}): string {
   const lvl = level ? c.dim(`  (${v.verdict.toLowerCase().replace('_', ' ')}, ${v.strength})`) : '';
-  const lines = [`${label(v.verdict)}  ${c.bold(displayPurl(v.subject))}${lvl}`, `  ${v.summary}`];
+  const src = from ? c.dim(`  in ${from}`) : '';
+  const lines = [`${label(v.verdict)}  ${c.bold(displayPurl(v.subject))}${src}${lvl}`, `  ${v.summary}`];
   if (v.canonical) lines.push(`  ${c.bold('Official source:')} ${displayPurl(v.canonical)}`);
   if (evidence) for (const e of v.evidence) lines.push(`    ${TAG[e.result]}  ${e.detail}`);
   return lines.join('\n');

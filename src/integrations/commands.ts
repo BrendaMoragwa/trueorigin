@@ -1,15 +1,15 @@
 // works out what a shell command would download (installs and clones).
 // anything it doesn't recognise is left alone, never blocked.
 
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { CLEAN_INSTALL_COMMANDS, depToInput, INSTALL_COMMANDS, installSpecs, specToInput } from './npm-args.js';
+import { CLEAN_INSTALL_COMMANDS, INSTALL_COMMANDS, installSpecs, specToInput } from './npm-args.js';
 
 export interface InstallTargets {
   /** trueorigin inputs (npm names, pypi:/cargo: specs, github urls) */
   inputs: string[];
   /** a bare `npm install` & co: the targets are whatever package.json lists */
   readsPackageJson: boolean;
+  /** `pip install -r <file>`: the targets are in these files (paths as written in the command) */
+  requirementFiles: string[];
 }
 
 /** claude code runs commands through bash or powershell (the default on windows) */
@@ -19,30 +19,18 @@ export type Dialect = 'bash' | 'powershell';
 const PREFIXES = new Set(['sudo', 'command', 'exec', 'time', 'nohup', 'env']);
 const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const PYTHONS = new Set(['python', 'python3', 'py']);
-const DEP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'] as const;
 
 export function installTargets(line: string, dialect: Dialect = 'bash'): InstallTargets {
   const inputs = new Set<string>();
+  const requirementFiles: string[] = [];
   let readsPackageJson = false;
   for (const raw of splitCommands(line, dialect)) {
     const argv = stripPrefixes(raw);
-    const found = targetsOf(argv);
+    const found = targetsOf(argv, requirementFiles);
     if (found === 'package.json') readsPackageJson = true;
     else for (const i of found) inputs.add(i);
   }
-  return { inputs: [...inputs], readsPackageJson };
-}
-
-/** dependencies a bare install would pull in, as trueorigin inputs */
-export async function packageJsonInputs(cwd: string): Promise<string[]> {
-  let pkg: Partial<Record<(typeof DEP_FIELDS)[number], Record<string, string>>>;
-  try {
-    pkg = JSON.parse(await readFile(join(cwd, 'package.json'), 'utf8'));
-  } catch {
-    return [];
-  }
-  const all = DEP_FIELDS.flatMap((f) => Object.entries(pkg[f] ?? {}).map(([n, r]) => depToInput(n, String(r))));
-  return [...new Set(all.filter((x): x is string => !!x))];
+  return { inputs: [...inputs], readsPackageJson, requirementFiles: [...new Set(requirementFiles)] };
 }
 
 // splits a command line into simple commands: quotes, escapes, ; && || | & newlines, parens
@@ -117,7 +105,7 @@ function stripPrefixes(argv: readonly string[]): string[] {
   return rest;
 }
 
-function targetsOf(argv: string[]): string[] | 'package.json' {
+function targetsOf(argv: string[], reqs: string[]): string[] | 'package.json' {
   const [tool, sub, ...rest] = argv;
   if (!tool) return [];
 
@@ -142,13 +130,13 @@ function targetsOf(argv: string[]): string[] | 'package.json' {
     case 'pip':
     case 'pip3':
     case 'pipx':
-      return sub === 'install' ? pipSpecs(rest) : [];
+      return sub === 'install' ? pipSpecs(rest, reqs) : [];
     case 'uv':
-      if (sub === 'pip' && rest[0] === 'install') return pipSpecs(rest.slice(1));
-      return sub === 'add' ? pipSpecs(rest) : [];
+      if (sub === 'pip' && rest[0] === 'install') return pipSpecs(rest.slice(1), reqs);
+      return sub === 'add' ? pipSpecs(rest, reqs) : [];
     case 'poetry':
     case 'pdm':
-      return sub === 'add' ? pipSpecs(rest) : [];
+      return sub === 'add' ? pipSpecs(rest, []) : [];
     case 'cargo':
       return sub === 'add' || sub === 'install' ? cargoSpecs(rest) : [];
     case 'git':
@@ -157,7 +145,7 @@ function targetsOf(argv: string[]): string[] | 'package.json' {
       return sub === 'repo' && rest[0] === 'clone' && rest[1] ? [rest[1].includes('github.com') ? rest[1] : `github:${rest[1]}`] : [];
     default:
       // python -m pip install ...
-      if (PYTHONS.has(tool) && sub === '-m' && (rest[0] === 'pip' || rest[0] === 'pip3')) return targetsOf(['pip', ...rest.slice(1)]);
+      if (PYTHONS.has(tool) && sub === '-m' && (rest[0] === 'pip' || rest[0] === 'pip3')) return targetsOf(['pip', ...rest.slice(1)], reqs);
       return [];
   }
 }
@@ -183,14 +171,19 @@ function npxTarget(args: readonly string[]): string[] {
 const specOrNone = (s: string | undefined) => (s && specToInput(s) ? [specToInput(s)!] : []);
 
 const PIP_VALUE_FLAGS = new Set([
-  '-r', '--requirement', '-c', '--constraint', '-e', '--editable', '-i', '--index-url', '--extra-index-url',
+  '-c', '--constraint', '-e', '--editable', '-i', '--index-url', '--extra-index-url',
   '-t', '--target', '--prefix', '--root', '-f', '--find-links', '--python', '--group', '--extra', '-G', '--optional', '--source',
 ]);
-// TODO: read -r requirements files
-function pipSpecs(args: readonly string[]): string[] {
+/** `reqs` collects -r files, which the caller reads (it knows the working directory) */
+function pipSpecs(args: readonly string[], reqs: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
+    const req = a === '-r' || a === '--requirement' ? args[++i] : /^(?:--requirement=|-r)(.+)$/.exec(a)?.[1];
+    if (req) {
+      reqs.push(req);
+      continue;
+    }
     if (a.startsWith('-')) {
       if (PIP_VALUE_FLAGS.has(a)) i++;
       continue;

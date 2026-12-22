@@ -70,6 +70,13 @@ export class NpmRegistry {
     return getJson<NpmManifest>(this.http, `${REGISTRY}/${encodeName(name)}/latest`);
   }
 
+  /** when the name was first published. the full packument is big for popular packages (1.9MB for preact), so callers try deps.dev first */
+  async created(name: string): Promise<Date | undefined> {
+    const p = await getJson<{ time?: { created?: string } }>(this.http, `${REGISTRY}/${encodeName(name)}`);
+    const t = Date.parse(p?.time?.created ?? '');
+    return Number.isNaN(t) ? undefined : new Date(t);
+  }
+
   /** last-week downloads. packages that don't exist map to undefined. */
   async weeklyDownloads(names: readonly string[]): Promise<Map<string, number | undefined>> {
     const out = new Map<string, number | undefined>();

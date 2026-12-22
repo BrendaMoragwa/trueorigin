@@ -1,3 +1,4 @@
+import { isQuiet } from '../core/popularity.js';
 import { sameRepo } from '../core/repo.js';
 import type { Backlink, Lookalike, PackageEcosystem, PackageFacts, RepoRef, SourceAdapter, Subject } from '../core/types.js';
 import type { DepsDev } from './depsdev.js';
@@ -56,8 +57,15 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
       system && pkg.version ? soft(this.deps.provenance(system, pkg.name, pkg.version), 'provenance lookup', []) : [],
       repo && !pkg.securityHolder ? soft(this.backlink(pkg.name, repo), 'source repo lookup', inconclusive('Could not read the source repo')) : NONE,
     ]);
-    const neighbour = await this.judgeNeighbour(pkg.name, st, soft);
+    // one age lookup, shared by the near-giant rule and the brand-new rule. null = it failed.
+    let age: Promise<Date | undefined | null> | undefined;
+    const firstRelease = () => (age ??= this.registry.created ? soft(this.registry.created(pkg.name), 'package age lookup', null) : Promise.resolve(undefined));
+
+    const neighbour = await this.judgeNeighbour(st, firstRelease);
     const lookalikeUnchecked = st === STATS_FAILED || neighbour.unchecked;
+    // popular packages skip this, so most dependency lists cost nothing extra
+    const quiet = st !== STATS_FAILED && isQuiet(st.downloads) && !pkg.securityHolder && !pkg.versionMissing && !pkg.staging;
+    const first = quiet ? await firstRelease() : undefined;
 
     return {
       ...base,
@@ -73,6 +81,8 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
       backlink,
       ...(neighbour.lookalike && { lookalike: neighbour.lookalike }),
       ...(lookalikeUnchecked && { lookalikeUnchecked: true }),
+      ...(first && { firstPublished: first.toISOString(), ageDays: daysSince(first) }),
+      ...(first === null && { ageUnchecked: true }),
       ...(pkg.securityHolder && { securityHolder: true }),
       ...(pkg.staging && { staging: true }),
     };
@@ -80,12 +90,12 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
 
   // downloads can be botted past the 100x rule, age can't, so a near giant comes down to age.
   // if the age lookup fails the result is "unchecked", never clean.
-  private async judgeNeighbour(name: string, st: PackageStats, soft: ReturnType<typeof softly>): Promise<{ lookalike?: Lookalike; unchecked: boolean }> {
+  private async judgeNeighbour(st: PackageStats, firstRelease: () => Promise<Date | undefined | null>): Promise<{ lookalike?: Lookalike; unchecked: boolean }> {
     if (st.lookalike || !st.nearGiant) return { ...(st.lookalike && { lookalike: st.lookalike }), unchecked: false };
-    const first = await soft(this.deps.firstPublished(this.ecosystem, name), 'package age lookup', null);
-    if (first === null) return { unchecked: true };
-    // deps.dev hasn't indexed it yet, which itself means it's brand new
-    const ageDays = first ? Math.floor((Date.now() - first.getTime()) / DAY) : 0;
+    // no date at all is treated like a failed lookup: "new" can't be ruled out
+    const first = await firstRelease();
+    if (!first) return { unchecked: true };
+    const ageDays = daysSince(first);
     return ageDays < YOUNG_DAYS ? { lookalike: { ...st.nearGiant, subjectAgeDays: ageDays }, unchecked: false } : { unchecked: false };
   }
 
@@ -114,5 +124,6 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
   }
 }
 
+const daysSince = (d: Date) => Math.max(0, Math.floor((Date.now() - d.getTime()) / DAY));
 const NONE: Backlink = { status: 'none' };
 const inconclusive = (reason: string): Backlink => ({ status: 'inconclusive', reason });

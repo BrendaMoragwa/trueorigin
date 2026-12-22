@@ -18,6 +18,7 @@ Things I especially want to hear about:
 - fetched content is parsed, never executed
 - control/ANSI/bidi characters are stripped before printing
 - package names read from repos or third-party lists are only used if they're valid names for that registry, so they can't carry instructions or escape codes
+- `scan` only reads files named like dependency files, and `-r` includes inside a requirements file have to be `.txt`/`.in` files inside the project. A cloned repo's requirements.txt can't make trueorigin read `~/.ssh/id_rsa` and send its lines to PyPI as package names.
 - anything the attacker controls (a repo's primary language, its download count) can only make a check faster, never skip one
 - if a check that could have found a copy fails (rate limit, outage), weak signals like stars or a verified org don't count, and the answer is "can't confirm"
 - no runtime dependencies
@@ -27,7 +28,8 @@ Things I especially want to hear about:
 Things trueorigin doesn't catch yet, so you know what you're relying on:
 
 - **Official isn't safe.** If a real maintainer's account or CI is hijacked, the package is still "official". Use a malware scanner too.
-- **Repojacking.** If a project renames its GitHub account and someone registers the old name, the registry's repo link points at the attacker. Not detected yet.
+- **Repojacking, partly.** Repo checks flag a repo that's younger than the latest release pointing to it. Package checks don't (it would cost a GitHub API call per package), and a takeover that happens within 30 days of a release isn't caught.
+- **Patient slopsquats.** A made-up name registered more than 30 days ago that has picked up 1,000+ weekly downloads is judged like any other package.
 - **Patient typosquats.** Downloads can be botted, so a typosquat that inflates its downloads *and* survives more than 180 days without being reported could pass. Star counts can be bought too, which is why stars alone never give a strong answer.
 - **Scoped npm names** (`@scope/name`) get no typo check yet.
 - **Shell parsing is best effort.** Anything the hook can't read (aliases, `$(...)`, scripts that install things) passes through untouched rather than being blocked.

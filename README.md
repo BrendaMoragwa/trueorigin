@@ -48,6 +48,10 @@ trueorigin check -q axios                    # just the answer
 trueorigin check -d axios                    # also the detailed level
 trueorigin check axios lodash zod --json
 
+# every dependency in this folder's package.json, requirements*.txt, pyproject.toml, Cargo.toml
+trueorigin scan
+trueorigin scan ../other-app services/api/requirements.txt
+
 # check, then hand off to npm
 trueorigin npm install axios
 trueorigin --block npm install      # checks everything in package.json, stops on bad results
@@ -55,13 +59,33 @@ trueorigin --block npm install      # checks everything in package.json, stops o
 
 Exit codes: `0` official, `2` can't confirm, `3` not official or doesn't exist, `1` error.
 
+`scan` lists problems first and the official ones in one line at the end:
+
+```
+$ trueorigin scan -q
+NOT OFFICIAL  npm:axois@1.0.0  in package.json
+  Removed by npm as malicious. Did you mean "axios"?
+  Official source: npm:axios
+
+DOESN'T EXIST  pypi:reqeusts  in requirements.txt
+  Package was taken down by PyPI. Did you mean "requests"?
+  Official source: pypi:requests
+
+OFFICIAL  9 dependencies
+  cargo:serde, cargo:tokio, npm:axios, npm:express, npm:chalk@5.3.0, npm:typescript, pypi:pytest, pypi:requests, pypi:flask@3.0.3
+
+11 checked: 9 official, 0 can't confirm, 1 not official, 1 don't exist
+```
+
+It reads direct dependencies only, not lockfiles, and only files with those names.
+
 Set `GITHUB_TOKEN` if you check a lot of GitHub repos, since the unauthenticated API limit is 60 requests/hour. `TRUEORIGIN_MODE=block` makes `--block` the default.
 
 ## With AI coding agents
 
 ### Claude Code hook
 
-Checks every install or clone Claude Code is about to run (`npm`, `pnpm`, `yarn`, `bun`, `npx`, `pip`, `uv`, `poetry`, `cargo`, `git clone`, `gh repo clone`) and blocks fakes before they run. Claude gets told what the real package is and usually fixes the command itself.
+Checks every install or clone Claude Code is about to run (`npm`, `pnpm`, `yarn`, `bun`, `npx`, `pip` including `-r requirements.txt`, `uv`, `poetry`, `cargo`, `git clone`, `gh repo clone`) and blocks fakes before they run. Claude gets told what the real package is and usually fixes the command itself.
 
 Add this to `~/.claude/settings.json` (all projects) or `.claude/settings.json` (one project):
 
@@ -150,6 +174,8 @@ On top of that:
 - typo detection: generates likely misspellings and decoy variants (`axois`, `axios-official`, `real-axios`, `axioshq`). For npm they're looked up in one bulk call to the npm downloads API. PyPI and crates.io have no bulk stats, so the name is compared against their most downloaded packages instead ([top-pypi-packages](https://github.com/hugovk/top-pypi-packages), crates.io's own ranking). Works for package names and repo names.
 - names a registry took down, usually for malware (npm's security placeholders, and PyPI/crates.io removals via [ecosyste.ms](https://ecosyste.ms))
 - repo names that contain another repo's address (`https-github.com-BerriAI-litellm`)
+- brand-new packages: AI assistants suggest names that don't exist, and people register them. A package under 30 days old with under 1,000 weekly downloads is never called official. With no source repo backing it up it's NOT OFFICIAL, otherwise CAN'T CONFIRM.
+- repo takeovers (repojacking): when an owner renames or deletes their account, someone else can register the old name, and every registry link and old signed build still points at it. A repo can't be younger than the releases that point to it, so if npm `x` was last released in 2020 and `github.com/bob/x` was created last month, it's flagged.
 - GitHub metadata: forks, renames, archived repos, verified orgs, same-name repos with way more stars, and how long the repo has been around
 
 There's no AI in the decision. It's plain rules, so a README can't talk its way into a pass. More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -172,10 +198,12 @@ Output follows a versioned schema (`schemaVersion: "1"`).
 - No typo detection for scoped npm packages yet.
 - Websites can't be checked yet, only packages and GitHub repos.
 - Small packages with no repo or provenance usually come back `UNKNOWN`.
+- New packages, including trueorigin itself for its first month, come back CAN'T CONFIRM until they're 30 days old or past 1,000 downloads a week. That's on purpose.
+- Repo takeovers are only checked when you check the repo itself (or the hook sees a clone). Package checks don't look at the repo's creation date, since that costs a GitHub API call per package.
 
 ## Roadmap
 
-- official website cross-check, RubyGems/Packagist package checks, Maven/NuGet, `pip install -r` files
+- official website cross-check, RubyGems/Packagist package checks, Maven/NuGet, lockfiles in `scan`, a `scan` tool for the MCP server
 - Claude Code plugin (one-step install, plus hooks on file writes and prompts), shell integration, pre-commit hook, GitHub Action
 - public dataset of real vs. fake packages with accuracy numbers
 - HTTP API, Docker Hub, Hugging Face, VS Code Marketplace, n8n community nodes, browser extension

@@ -5,6 +5,7 @@ import { normalizePypi } from '../core/purl.js';
 import { parseRepoUrl, repoSlug } from '../core/repo.js';
 import { validName } from '../core/subject.js';
 import type { Downloads, HttpClient, PackageEcosystem, RegistryId, RepoRef } from '../core/types.js';
+import type { DepsDev } from './depsdev.js';
 import { getJson } from './http.js';
 import { declaredRepo, EXACT_VERSION, type NpmRegistry } from './npm.js';
 
@@ -27,6 +28,8 @@ export interface RegistryPackage {
   securityHolder?: boolean;
   /** npm's "0.0.0-stage" placeholder, shown while a new upload is still being processed */
   staging?: boolean;
+  /** when `version` came out, if the registry response says (npm's doesn't) */
+  released?: string;
 }
 
 export interface Registry {
@@ -41,6 +44,8 @@ export interface Registry {
   readonly languages: readonly string[];
   claimedName(file: string): string | undefined;
   lookup(name: string, version?: string): Promise<RegistryPackage | undefined>;
+  /** first release of the name. only the registries we check packages on have it */
+  created?(name: string): Promise<Date | undefined>;
   same(a: string, b: string): boolean;
   /** name to try when all we have is the repo */
   guess(repo: RepoRef): string;
@@ -87,6 +92,13 @@ function jsonName(text: string): string | undefined {
 const COMPOSER_NAME = /^[a-z0-9][a-z0-9_.-]*\/[a-z0-9][a-z0-9_.-]*$/i;
 const onlyValid = (eco: PackageEcosystem) => (name: string | undefined) => (name && validName(eco, name) ? name : undefined);
 
+/** earliest valid date, as iso */
+function earliest(dates: readonly (string | null | undefined)[]): string | undefined {
+  const times = dates.map((d) => Date.parse(d ?? '')).filter((t) => !Number.isNaN(t));
+  return times.length ? new Date(Math.min(...times)).toISOString() : undefined;
+}
+const asDate = (iso: string | undefined) => (iso ? new Date(iso) : undefined);
+
 const enc = encodeURIComponent;
 
 export class NpmSource implements Registry {
@@ -95,7 +107,10 @@ export class NpmSource implements Registry {
   readonly nestedManifest = false; // npm has repository.directory for that
   readonly provenanceSystem = 'npm' as const;
   readonly languages = ['javascript', 'typescript'];
-  constructor(private readonly npm: NpmRegistry) {}
+  constructor(
+    private readonly npm: NpmRegistry,
+    private readonly deps: DepsDev,
+  ) {}
   claimedName = (t: string) => onlyValid('npm')(jsonName(t));
   same = (a: string, b: string) => a === b;
   guess = (r: RepoRef) => r.repo;
@@ -116,10 +131,23 @@ export class NpmSource implements Registry {
       ...(/^0.0.0-stage/.test(m.version) && { staging: true }),
     };
   }
+  // deps.dev is much smaller than npm's full packument, but can take a day to index a new package
+  async created(name: string): Promise<Date | undefined> {
+    const r = await this.deps.releases('npm', name).catch(() => undefined);
+    return r?.first ?? this.npm.created(name);
+  }
+}
+
+interface PypiFile {
+  upload_time_iso_8601?: string;
 }
 
 interface PypiJson {
   info: { name: string; version?: string; project_urls?: Record<string, string> | null; home_page?: string | null; download_url?: string | null; yanked?: boolean };
+  /** files of this version */
+  urls?: PypiFile[];
+  /** every version's files (only in the unpinned response) */
+  releases?: Record<string, PypiFile[]>;
 }
 
 export class PypiSource implements Registry {
@@ -139,19 +167,27 @@ export class PypiSource implements Registry {
     const urls = j.info.project_urls ?? {};
     // "Source"/"Repository" style keys first, then everything else
     const keyed = Object.entries(urls).sort(([a], [b]) => rank(a) - rank(b)).map(([, u]) => u);
+    const released = earliest((j.urls ?? []).map((u) => u.upload_time_iso_8601));
     return {
       name: j.info.name,
       ...(j.info.version && { version: j.info.version }),
       ...(version && !pinned && { versionMissing: true }),
       repos: reposFrom([...keyed, j.info.home_page, j.info.download_url]),
+      ...(released && { released }),
     };
+  }
+  // same url as an unpinned lookup, so normally a cache hit
+  async created(name: string): Promise<Date | undefined> {
+    const j = await getJson<PypiJson>(this.http, `https://pypi.org/pypi/${enc(name)}/json`);
+    return asDate(earliest(Object.values(j?.releases ?? {}).flat().map((f) => f.upload_time_iso_8601)));
   }
 }
 
 const rank = (key: string) => (/source|repo|code|github/i.test(key) ? 0 : 1);
 
 interface CrateJson {
-  crate: { name: string; max_stable_version?: string | null; max_version?: string; repository?: string | null; homepage?: string | null; recent_downloads?: number | null };
+  crate: { name: string; max_stable_version?: string | null; max_version?: string; repository?: string | null; homepage?: string | null; recent_downloads?: number | null; created_at?: string };
+  versions?: { num?: string; created_at?: string }[];
 }
 
 export class CargoSource implements Registry {
@@ -175,13 +211,19 @@ export class CargoSource implements Registry {
     const found = !!version && !!exact?.version;
     const resolved = found ? version : (c.max_stable_version ?? c.max_version);
     const downloads = c.recent_downloads ? { count: c.recent_downloads, period: 'quarter' as const } : undefined; // "recent" = 90 days
+    const released = earliest([j.versions?.find((v) => v.num === resolved)?.created_at]);
     return {
       name: c.name,
       ...(resolved && { version: resolved }),
       ...(version && !found && { versionMissing: true }),
       ...(downloads && { downloads }),
       repos: reposFrom([c.repository, c.homepage]),
+      ...(released && { released }),
     };
+  }
+  async created(name: string): Promise<Date | undefined> {
+    const j = await getJson<CrateJson>(this.http, `https://crates.io/api/v1/crates/${enc(name)}`);
+    return asDate(earliest([j?.crate.created_at]));
   }
 }
 
@@ -191,6 +233,7 @@ interface GemJson {
   source_code_uri?: string | null;
   homepage_uri?: string | null;
   bug_tracker_uri?: string | null;
+  version_created_at?: string;
 }
 
 export class GemSource implements Registry {
@@ -204,12 +247,13 @@ export class GemSource implements Registry {
   async lookup(name: string) {
     const j = await getJson<GemJson>(this.http, `https://rubygems.org/api/v1/gems/${enc(name)}.json`);
     if (!j) return undefined;
-    return { name: j.name, ...(j.version && { version: j.version }), repos: reposFrom([j.source_code_uri, j.homepage_uri, j.bug_tracker_uri]) };
+    const released = earliest([j.version_created_at]);
+    return { name: j.name, ...(j.version && { version: j.version }), repos: reposFrom([j.source_code_uri, j.homepage_uri, j.bug_tracker_uri]), ...(released && { released }) };
   }
 }
 
 interface PackagistJson {
-  packages?: Record<string, { version?: string; source?: { url?: string }; homepage?: string; support?: { source?: string } }[]>;
+  packages?: Record<string, { version?: string; time?: string; source?: { url?: string }; homepage?: string; support?: { source?: string } }[]>;
 }
 
 export class ComposerSource implements Registry {
@@ -230,6 +274,12 @@ export class ComposerSource implements Registry {
     const j = await getJson<PackagistJson>(this.http, `https://repo.packagist.org/p2/${enc(vendor!)}/${enc(pkg!)}.json`);
     const latest = j?.packages?.[name.toLowerCase()]?.[0];
     if (!latest) return undefined;
-    return { name: name.toLowerCase(), ...(latest.version && { version: latest.version }), repos: reposFrom([latest.source?.url, latest.support?.source, latest.homepage]) };
+    const released = earliest([latest.time]);
+    return {
+      name: name.toLowerCase(),
+      ...(latest.version && { version: latest.version }),
+      repos: reposFrom([latest.source?.url, latest.support?.source, latest.homepage]),
+      ...(released && { released }),
+    };
   }
 }

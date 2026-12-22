@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import type { TrueOrigin } from '../core/engine.js';
 import { actionFor, type Mode } from '../core/policy.js';
 import { c, formatVerdict } from './format.js';
-import { packageJsonInputs } from '../integrations/commands.js';
+import { packageJsonInputs } from '../integrations/manifests.js';
 import { CLEAN_INSTALL_COMMANDS, INSTALL_COMMANDS, installSpecs, specToInput } from '../integrations/npm-args.js';
 
 const CONCURRENCY = 6;

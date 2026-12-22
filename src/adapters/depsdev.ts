@@ -12,8 +12,21 @@ interface AttestationJson {
 }
 
 interface VersionJson {
+  publishedAt?: string;
   slsaProvenances?: AttestationJson[];
   attestations?: AttestationJson[];
+}
+
+interface PackageJson {
+  versions?: { publishedAt?: string; isDefault?: boolean }[];
+}
+
+export type DepsSystem = 'npm' | 'pypi' | 'cargo';
+
+export interface Releases {
+  first: Date;
+  /** the default version (what an install gets), or the newest if none is marked */
+  latest: Date;
 }
 
 interface ProjectVersionsJson {
@@ -27,15 +40,27 @@ const SIGNED = new Set(['SLSA_ATTESTATION', 'PYPI_PUBLISH_ATTESTATION']);
 export class DepsDev {
   constructor(private readonly http: HttpClient) {}
 
-  /** when the first version came out. 49KB for preact's 293 versions, so only fetched when needed */
-  async firstPublished(system: 'npm' | 'pypi' | 'cargo', name: string): Promise<Date | undefined> {
-    const p = await getJson<{ versions?: { publishedAt?: string }[] }>(this.http, `${BASE}/systems/${system}/packages/${encodeURIComponent(name)}`);
-    const times = (p?.versions ?? []).map((v) => Date.parse(v.publishedAt ?? '')).filter((t) => !Number.isNaN(t));
-    return times.length ? new Date(Math.min(...times)) : undefined;
+  /** first and latest release. 49KB for preact's 293 versions, so only fetched when needed */
+  async releases(system: DepsSystem, name: string): Promise<Releases | undefined> {
+    const p = await getJson<PackageJson>(this.http, `${BASE}/systems/${system}/packages/${encodeURIComponent(name)}`);
+    const dated = (p?.versions ?? []).flatMap((v) => {
+      const t = Date.parse(v.publishedAt ?? '');
+      return Number.isNaN(t) ? [] : [{ t, isDefault: !!v.isDefault }];
+    });
+    if (!dated.length) return undefined;
+    const times = dated.map((d) => d.t);
+    const latest = dated.find((d) => d.isDefault)?.t ?? Math.max(...times);
+    return { first: new Date(Math.min(...times)), latest: new Date(latest) };
+  }
+
+  /** same request as provenance(), so it's usually already cached */
+  async publishedAt(system: 'npm' | 'pypi', name: string, version: string): Promise<Date | undefined> {
+    const t = Date.parse((await this.version(system, name, version))?.publishedAt ?? '');
+    return Number.isNaN(t) ? undefined : new Date(t);
   }
 
   async provenance(system: 'npm' | 'pypi', name: string, version: string): Promise<Provenance[]> {
-    const v = await getJson<VersionJson>(this.http, `${BASE}/systems/${system}/packages/${encodeURIComponent(name)}/versions/${encodeURIComponent(version)}`);
+    const v = await this.version(system, name, version);
     if (!v) return [];
     const seen = new Set<string>();
     const out: Provenance[] = [];
@@ -59,6 +84,10 @@ export class DepsDev {
       if (v.relationProvenance && SIGNED.has(v.relationProvenance) && k?.system && k.name) names.add(`${k.system.toLowerCase()}:${k.name}`);
     }
     return [...names];
+  }
+
+  private version(system: 'npm' | 'pypi', name: string, version: string): Promise<VersionJson | undefined> {
+    return getJson<VersionJson>(this.http, `${BASE}/systems/${system}/packages/${encodeURIComponent(name)}/versions/${encodeURIComponent(version)}`);
   }
 
   /** star count without spending github api quota */

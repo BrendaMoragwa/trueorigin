@@ -17,6 +17,8 @@ const CLONE_STAR_RATIO = 50;
 const EMBEDDED_ADDRESS = /(?:^|[-_.])github[-_.]com[-_.]([a-z0-9][a-z0-9._-]*)$/;
 const OWNER = /^[a-z0-9](?:[a-z0-9-]{0,38})$/;
 const DAY = 86_400_000;
+// a package can come out a little before its repo exists (published from a laptop, pushed later)
+const TAKEOVER_SLACK = 30 * DAY;
 // soft-failure labels of checks that could have found a copy. if any of these failed, the
 // repo didn't really pass, it just wasn't fully checked.
 const COPY_CHECKS = ['manifest lookup', 'registry lookup', 'name check', 'look-alike check', 'clone check'];
@@ -103,6 +105,8 @@ export class GitHubAdapter implements SourceAdapter<RepoFacts> {
     const lang = data.language?.toLowerCase();
 
     const id = await this.identify(repo, data, lang, soft);
+    const created = Date.parse(data.created_at ?? '');
+    const takeover = Number.isNaN(created) ? undefined : await soft(this.takeover(created, id), 'takeover check', null);
     const imitation = id.settled ? {} : await this.imitation(repo, data, lang, id, soft);
     const incomplete = !id.settled && errors.some((e) => COPY_CHECKS.some((label) => e.startsWith(label)));
 
@@ -111,6 +115,8 @@ export class GitHubAdapter implements SourceAdapter<RepoFacts> {
       ...(id.orgVerified !== undefined && { orgVerified: id.orgVerified }),
       attestedPackages: id.attestedPackages,
       ...(id.identity && { identity: id.identity }),
+      ...(takeover && { takeover }),
+      ...(takeover === null && { takeoverUnchecked: true }),
       ...imitation,
       ...(incomplete && { checksIncomplete: true }),
       errors,
@@ -137,6 +143,30 @@ export class GitHubAdapter implements SourceAdapter<RepoFacts> {
 
     const settled = data.fork || attestedPackages.length > 0 || identity?.status === 'confirmed' || identity?.status === 'denied';
     return { orgVerified, attestedPackages, identity, claims, guessed, settled };
+  }
+
+  // repojacking. registry records and signed builds point at a name, not an owner, so once the
+  // name is re-registered they vouch for whoever holds it. a repo can't be younger than the
+  // releases that point to it.
+  private async takeover(created: number, id: { identity?: RepoIdentity | undefined; claims: RepoIdentity[]; guessed: RepoIdentity[]; attestedPackages: string[] }): Promise<RepoFacts['takeover']> {
+    const predates = (d: Date | undefined) => !!d && d.getTime() + TAKEOVER_SLACK < created;
+    const seen = new Set<string>();
+    for (const i of [id.identity, ...id.claims, ...id.guessed]) {
+      if (i?.status !== 'confirmed' || seen.has(`${i.registry}:${i.name}`)) continue;
+      seen.add(`${i.registry}:${i.name}`);
+      // npm's metadata has no dates, deps.dev does
+      const released = i.released ? new Date(i.released) : i.registry === 'npm' && i.version ? await this.deps.publishedAt('npm', i.name, i.version) : undefined;
+      if (predates(released)) return { registry: i.registry, name: i.name, released: released!.toISOString() };
+    }
+    for (const p of id.attestedPackages.slice(0, 2)) {
+      const at = p.indexOf(':');
+      const system = p.slice(0, at);
+      const name = p.slice(at + 1);
+      if ((system !== 'npm' && system !== 'pypi') || !name) continue;
+      const latest = (await this.deps.releases(system, name))?.latest;
+      if (predates(latest)) return { registry: system, name, released: latest!.toISOString() };
+    }
+    return undefined;
   }
 
   // step 2: no registry settled it, so check what the name might be copying.
@@ -196,7 +226,7 @@ export class GitHubAdapter implements SourceAdapter<RepoFacts> {
   private async judge(r: Registry, name: string, repo: RepoRef, via: string, claimed: boolean): Promise<RepoIdentity | undefined> {
     const pkg = await r.lookup(name);
     if (!pkg) return claimed ? { registry: r.id, name, via, status: 'unregistered' } : undefined;
-    const id = { registry: r.id, name: pkg.name, via };
+    const id = { registry: r.id, name: pkg.name, via, ...(pkg.version && { version: pkg.version }), ...(pkg.released && { released: pkg.released }) };
     if (pkg.repos.some((x) => sameRepo(x, repo))) return { ...id, status: 'confirmed' };
     let official = pkg.repos[0];
     if (!official) return undefined;

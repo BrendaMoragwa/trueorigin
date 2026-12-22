@@ -1,7 +1,7 @@
 // verdict rules. order matters: negative signals are checked before positive ones,
 // otherwise a self-consistent typosquat would pass as official.
 
-import { fmtCount, fmtDownloads, perWeek } from './popularity.js';
+import { fmtCount, fmtDownloads, isQuiet, perWeek } from './popularity.js';
 import { githubPurl, packagePurl, REGISTRY_LABEL } from './purl.js';
 import { repoDisplay, sameRepo } from './repo.js';
 import { q } from './sanitize.js';
@@ -16,7 +16,12 @@ const PERIOD_WORD = { week: 'week', month: 'month', quarter: '90 days' } as cons
 const ESTABLISHED_STARS = 5000;
 const ESTABLISHED_DAYS = 365;
 
+// younger than this and barely used = brand new (see the rule in decidePackage)
+const NEW_DAYS = 30;
+
 const UNCONFIRMED = "Can't confirm this is the official source. Only use it if you trust the author.";
+
+const ago = (days: number) => (days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`);
 
 export function decide(subject: Subject, facts: Facts): Decision {
   return facts.kind === 'package' ? decidePackage(subject, facts) : decideRepo(facts);
@@ -65,6 +70,10 @@ function decidePackage(subject: Subject, f: PackageFacts): Decision {
   ev.push({ check: 'registry', result: 'pass', detail: `Published on ${reg}${f.version ? ` (version ${q(f.version)})` : ''}` });
   if (f.downloads) ev.push({ check: 'popularity', result: 'info', detail: `${fmtCount(f.downloads.count)} downloads in the last ${PERIOD_WORD[f.downloads.period]}` });
   if (f.deprecated) ev.push({ check: 'deprecated', result: 'warn', detail: 'This version is deprecated' });
+  const age = f.ageDays;
+  const brandNew = age !== undefined && age < NEW_DAYS && isQuiet(f.downloads);
+  if (f.firstPublished && age !== undefined)
+    ev.push(brandNew ? { check: 'age', result: 'warn', detail: `First published ${ago(age)}` } : { check: 'age', result: 'info', detail: `First published ${f.firstPublished.slice(0, 10)}` });
 
   // `verified` comes from deps.dev checking the sigstore bundle
   const signed = f.provenance.filter((p) => p.verified && p.repo);
@@ -113,6 +122,18 @@ function decidePackage(subject: Subject, f: PackageFacts): Decision {
     ev.push({ check: 'lookalike', result: 'warn', detail: 'The typo check could not run' });
     return out('UNKNOWN', 'weak', "The typo check couldn't run, so this can't be confirmed right now. Try again later.", ev);
   }
+  if (f.ageUnchecked) {
+    ev.push({ check: 'age', result: 'warn', detail: 'Could not check when this package was first published' });
+    return out('UNKNOWN', 'weak', "Couldn't check how new this package is, so it can't be confirmed right now. Try again later.", ev);
+  }
+  // made-up names get exploited like this: an AI suggests a package that doesn't exist, and someone
+  // registers it. a matching repo, even a signed build, is cheap to set up for a name that new.
+  if (brandNew) {
+    const checksOut = provMatch || !!provOwner || b.status === 'match';
+    return checksOut
+      ? out('UNKNOWN', 'weak', `Brand new (first published ${ago(age)}) and barely used. Its source checks out, but a name this new can't be confirmed yet. Make sure it's the package you meant.`, ev)
+      : out('SUSPICIOUS', 'moderate', `Brand new (first published ${ago(age)}), barely used, and no source repo backs it up. Made-up package names get registered like this. Make sure it's the package you meant.`, ev);
+  }
   if (provMatch && b.status !== 'mismatch')
     return out('VERIFIED_OFFICIAL', b.status === 'match' ? 'strong' : 'moderate', `Signed build and source repo confirm this is the official ${name}.`, ev);
   if (provOwner && b.status === 'match') return out('VERIFIED_OFFICIAL', 'moderate', `Signed build and source repo confirm this is the official ${name}.`, ev);
@@ -134,14 +155,18 @@ function decideRepo(f: RepoFacts): Decision {
 
   const id = f.identity;
   const idReg = id && REGISTRY_LABEL[id.registry];
-  if (id?.status === 'confirmed') ev.push({ check: 'identity', result: 'pass', detail: `${idReg} ${q(id.name)} lists this repo as its source` });
+  const t = f.takeover;
+  // after a takeover the registry link and old signed builds still point here, so they're not a pass
+  const vouch = t ? 'info' : 'pass';
+  if (id?.status === 'confirmed') ev.push({ check: 'identity', result: vouch, detail: `${idReg} ${q(id.name)} lists this repo as its source` });
   else if (id?.status === 'denied' && id.officialRepo)
     ev.push({ check: 'identity', result: 'fail', detail: `${id.via} claims ${q(id.name)}, but ${idReg} lists ${repoDisplay(id.officialRepo)} as its source` });
   else if (id?.status === 'unregistered') ev.push({ check: 'identity', result: 'info', detail: `${id.via} names ${q(id.name)}, which is not on ${idReg}` });
 
   if (f.attestedPackages.length)
-    ev.push({ check: 'provenance', result: 'pass', detail: `Signed builds come from this repo: ${f.attestedPackages.slice(0, 3).map(q).join(', ')}` });
+    ev.push({ check: 'provenance', result: vouch, detail: `Signed builds come from this repo: ${f.attestedPackages.slice(0, 3).map(q).join(', ')}` });
   if (f.fork) ev.push({ check: 'fork', result: 'warn', detail: f.fork.parent ? `Fork of ${repoDisplay(f.fork.parent)}` : 'Repository is a fork' });
+  if (t) ev.push({ check: 'takeover', result: 'fail', detail: `${REGISTRY_LABEL[t.registry]} ${q(t.name)} was last released ${t.released.slice(0, 10)}, before this repo was created` });
   if (f.embeds) ev.push({ check: 'name', result: 'fail', detail: `Repo name contains the address of ${repoDisplay(f.embeds)}` });
   const la = f.lookalikeOf;
   if (la)
@@ -158,6 +183,12 @@ function decideRepo(f: RepoFacts): Decision {
 
   if (id?.status === 'denied' && id.officialRepo && !forkOfOfficial)
     return out('IMPERSONATION', 'strong', `Copies the identity of ${q(id.name)}. The official source is ${repoDisplay(id.officialRepo)}.`, ev, githubPurl(id.officialRepo));
+  // repojacking: the original owner renamed or deleted the account or repo, and someone else
+  // registered the old name. a repo can't be younger than the releases that point to it.
+  if (t)
+    return out('SUSPICIOUS', 'moderate', `${REGISTRY_LABEL[t.registry]} ${q(t.name)} points here, but this repo is newer than its latest release. The original repo was probably renamed or deleted, and someone else took over the name.`, ev);
+  if (f.takeoverUnchecked && (f.attestedPackages.length || id?.status === 'confirmed'))
+    return out('UNKNOWN', 'weak', "Couldn't check whether this repo was taken over from its original owner, so it can't be confirmed right now. Try again later.", ev);
   if (f.embeds) return out('SUSPICIOUS', 'strong', `Name copies the address of ${repoDisplay(f.embeds)}.`, ev, githubPurl(f.embeds));
   if (f.attestedPackages.length) return out('VERIFIED_OFFICIAL', 'strong', 'Official source of signed packages.', ev);
   if (id?.status === 'confirmed') return out('LIKELY_OFFICIAL', f.orgVerified ? 'strong' : 'moderate', `Official source of ${idReg} ${q(id.name)}.`, ev);

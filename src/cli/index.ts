@@ -8,11 +8,13 @@ import { claudeCodeHook, failureOutput, type HookInput } from '../integrations/c
 import { McpServer, serveStdio } from '../integrations/mcp.js';
 import { c, formatVerdict } from './format.js';
 import { guardNpm } from './guard.js';
+import { scan } from './scan.js';
 
 const HELP = `trueorigin - check that a package or repo is the official source
 
 Usage
   trueorigin check <name|url>...   Verify packages or GitHub repos
+  trueorigin scan [path...]        Verify every dependency a project lists (default: this folder)
   trueorigin [--block] npm <args>  Verify, then run npm (install/i/add)
   trueorigin hook claude-code      Claude Code PreToolUse hook (reads the event on stdin)
   trueorigin mcp                   MCP server over stdio, for Claude, Cursor and other agents
@@ -23,6 +25,9 @@ Inputs
   cargo:serde                 crates.io crate
   https://github.com/o/r      any GitHub repo (checked against npm, PyPI,
                               crates.io, RubyGems and Packagist)
+
+Scan reads package.json, requirements*.txt, pyproject.toml and Cargo.toml
+(direct dependencies, not lockfiles)
 
 Options
   -q, --quiet   Just the answer, without the evidence
@@ -65,7 +70,8 @@ async function main(argv: string[]): Promise<number> {
   const cache = !has('--no-cache');
   switch (cmd) {
     case 'check':
-      return check(rest, { json: has('--json'), details: has('-d', '--details'), quiet: has('-q', '--quiet'), cache });
+    case 'scan':
+      return check(cmd, rest, { json: has('--json'), details: has('-d', '--details'), quiet: has('-q', '--quiet'), cache });
     case 'npm': {
       const mode: Mode = has('--block') || process.env.TRUEORIGIN_MODE === 'block' ? 'block' : 'warn';
       return guardNpm(createTrueOrigin({ cache }), rest, mode);
@@ -102,7 +108,7 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function check(argv: string[], defaults: { json: boolean; details: boolean; quiet: boolean; cache: boolean }): Promise<number> {
+async function check(cmd: 'check' | 'scan', argv: string[], defaults: { json: boolean; details: boolean; quiet: boolean; cache: boolean }): Promise<number> {
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
@@ -114,13 +120,15 @@ async function check(argv: string[], defaults: { json: boolean; details: boolean
     },
   });
   const fmt = { evidence: !(defaults.quiet || values.quiet), level: defaults.details || !!values.details };
+  const json = defaults.json || !!values.json;
+  const engine = createTrueOrigin({ cache: defaults.cache && !values['no-cache'] });
+  if (cmd === 'scan') return scan(engine, positionals, { ...fmt, json });
+
   if (!positionals.length) {
     process.stderr.write('Usage: trueorigin check <name|url>...\n');
     return 1;
   }
 
-  const json = defaults.json || !!values.json;
-  const engine = createTrueOrigin({ cache: defaults.cache && !values['no-cache'] });
   const results = await engine.verifyMany(positionals);
 
   let code = 0;

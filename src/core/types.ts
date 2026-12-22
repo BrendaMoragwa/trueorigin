@@ -110,6 +110,11 @@ export interface PackageFacts {
   missingVersion?: string;
   /** the typo check couldn't run, so a self-consistent typosquat would look fine */
   lookalikeUnchecked?: boolean;
+  /** first release ever, only looked up for barely used packages (and near giants) */
+  firstPublished?: string;
+  ageDays?: number;
+  /** barely used, and the age lookup failed, so "brand new" couldn't be ruled out */
+  ageUnchecked?: boolean;
   errors: string[];
 }
 
@@ -121,6 +126,9 @@ export interface RepoIdentity {
   /** denied = the registry lists a different repo for this name */
   status: 'confirmed' | 'denied' | 'unregistered';
   officialRepo?: RepoRef;
+  /** the registry's current version, and when it came out (when the registry says) */
+  version?: string;
+  released?: string;
 }
 
 export interface RepoFacts {
@@ -142,6 +150,10 @@ export interface RepoFacts {
   /** repo name matches, or is a typo/decoy of, a popular package that lives somewhere else */
   lookalikeOf?: { registry: RegistryId; name: string; officialRepo: RepoRef; downloads?: Downloads; exact: boolean };
   similarRepo?: { repo: RepoRef; stars: number };
+  /** a package points here, but its latest release is older than the repo: the name was likely re-registered */
+  takeover?: { registry: RegistryId; name: string; released: string };
+  /** the takeover check failed, so registry links and signed builds can't vouch for the repo */
+  takeoverUnchecked?: boolean;
   /** a check that could have found a problem failed, so weak positive signals don't count */
   checksIncomplete?: boolean;
   errors: string[];

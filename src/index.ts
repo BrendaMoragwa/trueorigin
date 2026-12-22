@@ -35,7 +35,7 @@ export function createTrueOrigin(opts: CreateOptions = {}): TrueOrigin {
   const popular = new PopularLists(http);
   const eco = new Ecosystems(http);
 
-  const npm = new NpmSource(npmRegistry);
+  const npm = new NpmSource(npmRegistry, deps);
   const pypi = new PypiSource(http);
   const cargo = new CargoSource(http);
 

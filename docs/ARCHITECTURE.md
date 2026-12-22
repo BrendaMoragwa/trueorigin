@@ -19,9 +19,10 @@ src/
     depsdev.ts, ecosystems.ts, popular.ts, http.ts, cache.ts
   integrations/
     commands.ts    what a shell command would install or clone (npm, pip, cargo, git, ...)
+    manifests.ts   dependency files for `scan` and the hook: package.json, requirements, pyproject, Cargo.toml
     claude-hook.ts Claude Code PreToolUse hook
     mcp.ts         MCP server over stdio, no sdk
-  cli/        `check`, the npm install guard, `hook` and `mcp` entry points
+  cli/        `check`, `scan`, the npm install guard, `hook` and `mcp` entry points
   index.ts    wires adapters into the engine
 ```
 
@@ -49,6 +50,11 @@ Who controls each signal:
 So if package P points at repo R, R says it's package N, and npm N also points at R, then P is borrowing N's identity, and that gives `IMPERSONATION`. Typosquats are usually fully self-consistent (their own repo and name), so the look-alike check runs before any positive verdict.
 
 Popularity alone can get a package to `LIKELY_OFFICIAL`, but never `VERIFIED_OFFICIAL`.
+
+Two checks are about time rather than who points at whom:
+
+- **Brand-new packages.** For a name that's days old, a matching repo and even a signed build are cheap to set up, so they don't prove it's the package anyone meant. Under 30 days and under 1,000 weekly downloads caps the answer at `UNKNOWN` (`SUSPICIOUS` if nothing backs it up). The age is only looked up for quiet packages, from data the registry already returns (deps.dev for npm, since npm's full packument is 1.9MB for preact).
+- **Repo takeovers.** Registry links and provenance name a repo, not an owner. If the name changes hands they vouch for the new holder, so a repo created more than 30 days after the latest release pointing at it is `SUSPICIOUS`. If that check fails, a positive answer becomes `UNKNOWN`.
 
 ## Output
 
