@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, it } from 'node:test';
 import { claudeCodeHook, failureOutput } from '../src/integrations/claude-hook.js';
@@ -124,5 +127,41 @@ describe('mcp server', () => {
     await done;
     assert.equal(lines.length, 2);
     assert.ok(lines.every((l) => JSON.parse(l).jsonrpc === '2.0'));
+  });
+});
+
+describe('mcp scan_project', () => {
+  const call = async (msg: unknown) => JSON.parse((await new McpServer(engine(), '0.2.0').handleLine(JSON.stringify(msg)))!);
+  const scan = (args: unknown) => call({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'scan_project', arguments: args } });
+
+  it('is listed next to verify_source', async () => {
+    const list = await call({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    assert.deepEqual(list.result.tools.map((t: { name: string }) => t.name), ['verify_source', 'scan_project']);
+  });
+
+  it('puts problems first and says which file lists them', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'trueorigin-mcp-'));
+    try {
+      await writeFile(join(dir, 'package.json'), JSON.stringify({ dependencies: { axios: '^1.0.0', axois: '^1.0.0' } }));
+      const res = await scan({ path: dir });
+      const text: string = res.result.content[0].text;
+      assert.match(text, /^Scanned package\.json: 2 dependencies\./);
+      assert.ok(text.indexOf('NOT OFFICIAL  npm:axois') < text.indexOf('OFFICIAL: npm:axios'));
+      assert.match(text, /Listed in package\.json/);
+      assert.deepEqual(res.result.structuredContent.files, ['package.json']);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses anything that is not a dependency file', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'trueorigin-mcp-'));
+    try {
+      await writeFile(join(dir, 'secrets.env'), 'TOKEN=x');
+      assert.equal((await scan({ path: join(dir, 'secrets.env') })).result.isError, true);
+      assert.equal((await scan({ path: 42 })).result.isError, true);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

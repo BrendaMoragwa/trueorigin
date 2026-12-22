@@ -1,8 +1,6 @@
-// reads a project's dependency files into trueorigin inputs. direct dependencies only: a lockfile
-// lists every transitive package, which is thousands of lookups for an ordinary app.
-//
-// only files with these names are ever read. scan can be pointed at a path by an agent, and a
-// "requirements" parser run over ~/.ssh/id_rsa would send its lines to pypi as package names.
+// a project's dependency files -> trueorigin inputs. direct dependencies only.
+// only files with these names are ever read: an agent can point scan at any path, and a
+// requirements parser run over ~/.ssh/id_rsa would send its lines to pypi as package names.
 
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';

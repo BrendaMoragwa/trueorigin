@@ -4,12 +4,16 @@
 
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
-import { displayPurl } from '../core/purl.js';
 import type { TrueOrigin } from '../core/engine.js';
+import { displayPurl } from '../core/purl.js';
 import type { Verdict } from '../core/types.js';
+import { ManifestError } from './manifests.js';
+import { scanProjects, type ScanReport } from './project-scan.js';
 
 const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_SOURCES = 25;
+// a scan of a big monorepo shouldn't run into the client's tool timeout
+const MAX_SCAN = 300;
 const MAX_LINE = 1_000_000;
 
 const ANSWER: Record<Verdict['verdict'], string> = {
@@ -44,9 +48,25 @@ const TOOL = {
   annotations: { readOnlyHint: true, openWorldHint: true },
 };
 
+const SCAN_TOOL = {
+  name: 'scan_project',
+  title: 'Scan project dependencies',
+  description:
+    'Checks every direct dependency a project lists in package.json, requirements*.txt, pyproject.toml or Cargo.toml, ' +
+    'and reports the ones that are not official sources. Only files with those names are read.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      path: { type: 'string', description: "Project folder or one dependency file. Relative paths start from the server's working directory, which is also the default." },
+    },
+  },
+  annotations: { readOnlyHint: true, openWorldHint: true },
+};
+
 const INSTRUCTIONS =
   'Before adding a dependency, suggesting a package, or cloning a repo, call verify_source with it. ' +
-  'If the answer is NOT OFFICIAL or DOESN\'T EXIST, use the official source it gives instead.';
+  'If the answer is NOT OFFICIAL or DOESN\'T EXIST, use the official source it gives instead. ' +
+  'To check a whole project, call scan_project.';
 
 type Id = string | number | null;
 interface Request {
@@ -98,7 +118,7 @@ export class McpServer {
       case 'ping':
         return {};
       case 'tools/list':
-        return { tools: [TOOL] };
+        return { tools: [TOOL, SCAN_TOOL] };
       case 'tools/call':
         return this.call(params);
       default:
@@ -107,11 +127,13 @@ export class McpServer {
   }
 
   private async call(params: Record<string, unknown>) {
+    const args = (params.arguments ?? {}) as Record<string, unknown>;
+    if (params.name === SCAN_TOOL.name) return this.scan(args);
     if (params.name !== TOOL.name) throw new RpcError(-32602, `Unknown tool: ${String(params.name)}`);
-    const sources = (params.arguments as { sources?: unknown } | undefined)?.sources;
+    const sources = args.sources;
     if (!Array.isArray(sources) || !sources.length || sources.length > MAX_SOURCES || !sources.every((s) => typeof s === 'string')) {
       // bad arguments are a tool error the model can read and fix, not a protocol error
-      return { content: [{ type: 'text', text: `"sources" must be a list of 1 to ${MAX_SOURCES} strings.` }], isError: true };
+      return toolError(`"sources" must be a list of 1 to ${MAX_SOURCES} strings.`);
     }
 
     const results = await this.engine.verifyMany(sources as string[]);
@@ -119,7 +141,31 @@ export class McpServer {
     const text = results.map((r, i) => (r instanceof Error ? `${sources[i]}: could not check (${r.message})` : summarize(r))).join('\n\n');
     return { content: [{ type: 'text', text }], structuredContent: { results: structured } };
   }
+
+  private async scan(args: Record<string, unknown>) {
+    const path = args.path ?? '.';
+    if (typeof path !== 'string') return toolError('"path" must be a string.');
+    let report: ScanReport;
+    try {
+      report = await scanProjects(this.engine, [path], { limit: MAX_SCAN });
+    } catch (e) {
+      if (e instanceof ManifestError) return toolError(e.message);
+      throw e;
+    }
+
+    const { files, found, all, problems, official, failed } = report;
+    const text = [
+      `Scanned ${files.join(', ')}: ${found} dependencies${found > all.length ? `, checked the first ${all.length}` : ''}.`,
+      ...problems.map((r) => `${summarize(r.result)}\nListed in ${r.files.join(', ')}`),
+      ...failed.map((r) => `${r.input}: could not check (${r.error.message})`),
+      ...(official.length ? [`OFFICIAL: ${official.map((r) => displayPurl(r.result.subject)).join(', ')}`] : []),
+    ];
+    const results = all.map((r) => ('error' in r ? { input: r.input, files: r.files, error: r.error.message } : { ...r.result, files: r.files }));
+    return { content: [{ type: 'text', text: text.join('\n\n') }], structuredContent: { files, results } };
+  }
 }
+
+const toolError = (text: string) => ({ content: [{ type: 'text', text }], isError: true });
 
 function summarize(v: Verdict): string {
   const lines = [`${ANSWER[v.verdict]}  ${displayPurl(v.subject)}`, v.summary];

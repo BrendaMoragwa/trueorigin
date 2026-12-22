@@ -183,8 +183,7 @@ function decideRepo(f: RepoFacts): Decision {
 
   if (id?.status === 'denied' && id.officialRepo && !forkOfOfficial)
     return out('IMPERSONATION', 'strong', `Copies the identity of ${q(id.name)}. The official source is ${repoDisplay(id.officialRepo)}.`, ev, githubPurl(id.officialRepo));
-  // repojacking: the original owner renamed or deleted the account or repo, and someone else
-  // registered the old name. a repo can't be younger than the releases that point to it.
+  // repojacking (see GitHubAdapter.takeover)
   if (t)
     return out('SUSPICIOUS', 'moderate', `${REGISTRY_LABEL[t.registry]} ${q(t.name)} points here, but this repo is newer than its latest release. The original repo was probably renamed or deleted, and someone else took over the name.`, ev);
   if (f.takeoverUnchecked && (f.attestedPackages.length || id?.status === 'confirmed'))

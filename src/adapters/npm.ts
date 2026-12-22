@@ -70,7 +70,7 @@ export class NpmRegistry {
     return getJson<NpmManifest>(this.http, `${REGISTRY}/${encodeName(name)}/latest`);
   }
 
-  /** when the name was first published. the full packument is big for popular packages (1.9MB for preact), so callers try deps.dev first */
+  /** first publish date. needs the full packument (1.9MB for preact), see NpmSource.created */
   async created(name: string): Promise<Date | undefined> {
     const p = await getJson<{ time?: { created?: string } }>(this.http, `${REGISTRY}/${encodeName(name)}`);
     const t = Date.parse(p?.time?.created ?? '');

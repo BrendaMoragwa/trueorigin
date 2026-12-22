@@ -20,6 +20,7 @@ src/
   integrations/
     commands.ts    what a shell command would install or clone (npm, pip, cargo, git, ...)
     manifests.ts   dependency files for `scan` and the hook: package.json, requirements, pyproject, Cargo.toml
+    project-scan.ts  the scan itself (collect, check, sort worst first), shared by the cli and mcp
     claude-hook.ts Claude Code PreToolUse hook
     mcp.ts         MCP server over stdio, no sdk
   cli/        `check`, `scan`, the npm install guard, `hook` and `mcp` entry points

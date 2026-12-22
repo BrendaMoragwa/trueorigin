@@ -113,7 +113,7 @@ What it does:
 
 ### MCP server
 
-Gives any MCP client a `verify_source` tool, so the agent can check a package or repo before suggesting or installing it.
+Gives any MCP client two tools: `verify_source`, so the agent can check a package or repo before suggesting or installing it, and `scan_project`, which does what `trueorigin scan` does for a folder or dependency file.
 
 Claude Code (or put the JSON below in a `.mcp.json` file in your project, which also works from the VS Code extension):
 
@@ -203,7 +203,7 @@ Output follows a versioned schema (`schemaVersion: "1"`).
 
 ## Roadmap
 
-- official website cross-check, RubyGems/Packagist package checks, Maven/NuGet, lockfiles in `scan`, a `scan` tool for the MCP server
+- official website cross-check, RubyGems/Packagist package checks, Maven/NuGet, lockfiles in `scan`
 - Claude Code plugin (one-step install, plus hooks on file writes and prompts), shell integration, pre-commit hook, GitHub Action
 - public dataset of real vs. fake packages with accuracy numbers
 - HTTP API, Docker Hub, Hugging Face, VS Code Marketplace, n8n community nodes, browser extension
