@@ -1,6 +1,6 @@
 {
   "name": "trueorigin",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Check that a package or repo is the official source before you or your AI agent installs it",
   "author": "Brenda Moragwa Ondieki (https://github.com/BrendaMoragwa)",
   "repository": {
