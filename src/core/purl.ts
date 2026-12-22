@@ -27,7 +27,11 @@ export function githubPurl(r: RepoRef): string {
   return `pkg:github/${r.owner}/${r.repo}`;
 }
 
+// purl has no type for websites, so a site is just its url (displayPurl leaves it alone)
+export const sitePurl = (host: string) => `https://${host}`;
+
 export function toPurl(s: Subject): string {
+  if (s.ecosystem === 'site') return sitePurl(s.name);
   if (s.ecosystem !== 'github') return packagePurl(s.ecosystem, s.name, s.version);
   const [owner = '', repo = ''] = s.name.split('/');
   return githubPurl({ owner, repo });

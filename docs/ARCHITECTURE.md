@@ -10,16 +10,19 @@ It doesn't detect malware or known vulnerabilities, and it doesn't try to prove 
 
 ```
 src/
-  core/       pure logic, no network: parsing, typo candidates, rules, policy, engine
+  core/       pure logic, no network: parsing, typo candidates, rules (site-rules.ts for websites), domain names, policy, engine.
+              confusables.ts is generated from Unicode's confusables.txt by `npm run confusables`, pinned to a version
   adapters/
     package.ts     one PackageAdapter for every package registry
     registries.ts  Registry per registry (npm, pypi, cargo, gem, composer): lookups, manifest parsing
     nuget.ts, maven.ts  the same for NuGet (plus NuGetStats: bulk search) and Maven Central
     stats.ts       StatsSource: downloads + typo neighbours (npm bulk api, or top lists)
     github.ts      GitHubAdapter: identify the repo, then check what its name imitates
+    website.ts     SiteAdapter: the project a domain belongs to (--for, or worked out from the name)
+    dns.ts         does a domain exist (dns.google), when was it registered (rdap), public suffix list
     depsdev.ts, ecosystems.ts, popular.ts, http.ts, cache.ts
   integrations/
-    commands.ts    what a shell command would install or clone (npm, pip, cargo, git, ...), for the hook and the install wrapper
+    commands.ts    what a shell command would install, clone or run (npm, pip, cargo, git, curl | sh, ...), for the hook and the install wrapper
     manifests.ts   dependency files for `scan` and the hook: package.json, requirements, pyproject, Cargo.toml, .csproj, pom.xml, gradle
     lockfiles.ts   npm, yarn, pnpm, bun, Cargo, poetry, uv, Pipfile, NuGet and gradle lockfiles
     toml.ts        just enough toml for those files
@@ -31,6 +34,8 @@ src/
 ```
 
 Flow: `parseSubject(input)` -> `adapter.collect(subject)` gives `Facts` -> `decide(subject, facts)` gives the verdict. `verifyMany` lets adapters `prefetch` shared data for a batch first.
+
+Sites go the other way: the project's registry page or repo has to name the domain, and the site itself is never fetched. `--for` is verified with the engine first, so a typo in it can't vouch for anything. Without `--for`, `SiteAdapter.guess` tries popular packages named like the domain, then the GitHub account with that name, then GitHub search, then typos of very popular packages. It stops at the first project that lists the site, and otherwise compares against the most popular one it found.
 
 Adapters only collect facts. All the judgement is in `core/rules.ts`, which is pure and has the most tests. Adding a package registry means a `Registry` and a `StatsSource`; the adapter, rules and output stay the same.
 
@@ -75,7 +80,8 @@ Two checks are about time rather than who points at whom:
 
 Everything fetched comes from people we don't trust, and agents read our output.
 
-- only a fixed set of HTTPS API hosts are contacted, re-checked on every redirect
+- only a fixed set of HTTPS API hosts are contacted, re-checked on every redirect (RDAP servers are added from IANA's bootstrap file)
+- websites being checked are never fetched
 - 10s timeout, 8MB response cap
 - the GitHub token is only sent to api.github.com
 - nothing fetched is ever executed
@@ -97,4 +103,4 @@ Everything fetched comes from people we don't trust, and agents read our output.
 
 ## Testing
 
-`npm test` covers the pure rules, the parsers, the http hardening, the cache, output formatting, the install guard, and end-to-end engine runs against a fake network, including request budgets (how many calls a check is allowed to make). The plan is to add a public dataset of real and known-fake packages and publish the numbers.
+`npm test` covers the pure rules, the parsers, the http hardening, the cache, output formatting, the install guard, site checks, and end-to-end engine runs against a fake network, including request budgets (how many calls a check is allowed to make). The plan is to add a public dataset of real and known-fake packages and publish the numbers.

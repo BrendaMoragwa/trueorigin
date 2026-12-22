@@ -5,6 +5,7 @@ import { fmtCount, fmtDownloads, isQuiet, perWeek } from './popularity.js';
 import { githubPurl, packagePurl, REGISTRY_LABEL } from './purl.js';
 import { repoDisplay, sameRepo } from './repo.js';
 import { q } from './sanitize.js';
+import { decideSite } from './site-rules.js';
 import type { Decision, Evidence, Facts, PackageFacts, RepoFacts, Strength, Subject, VerdictLevel } from './types.js';
 
 // downloads per week; below this popularity doesn't tell us much
@@ -24,6 +25,7 @@ const UNCONFIRMED = "Can't confirm this is the official source. Only use it if y
 const ago = (days: number) => (days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`);
 
 export function decide(subject: Subject, facts: Facts): Decision {
+  if (facts.kind === 'site') return decideSite(facts);
   return facts.kind === 'package' ? decidePackage(subject, facts) : decideRepo(facts);
 }
 

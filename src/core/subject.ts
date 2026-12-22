@@ -35,7 +35,7 @@ const PREFIX: Record<string, PackageEcosystem> = {
   mvn: 'maven',
 };
 
-/** name[@version], npm:/pypi:/cargo:/nuget:/maven: prefixes, purls, github urls, github:owner/repo */
+/** name[@version], npm:/pypi:/cargo:/nuget:/maven: prefixes, purls, github urls, github:owner/repo, site urls */
 export function parseSubject(raw: string): Subject {
   const input = raw.trim();
   if (!input) throw new InputError('Empty input');
@@ -48,17 +48,34 @@ export function parseSubject(raw: string): Subject {
     return { ecosystem: 'github', name: repoSlug(repo), input };
   }
 
-  const url = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]+@)?(?:www\.)?([^/:?#]+)/i.exec(input);
+  const url = /^([a-z][a-z0-9+.-]*):\/\/(?:[^@/]+@)?([^/:?#]+)/i.exec(input);
   if (url) {
-    const host = url[1]!.toLowerCase();
-    if (CODE_HOSTS.has(host)) throw new InputError(`Only GitHub repos can be checked right now, ${host} isn't supported yet: ${input}`);
-    throw new InputError(`Only packages (npm, PyPI, crates.io, NuGet, Maven) and GitHub repos can be checked right now, not websites: ${input}`);
+    if (!/^https?$/i.test(url[1]!)) throw new InputError(`Only https:// sites can be checked: ${input}`);
+    return fromHost(url[2]!, input);
   }
+  // a bare pytorch.org stays an npm name (npm allows dots), so sites need a url or site:
+  const site = /^site:(.+)$/i.exec(input);
+  if (site) return fromHost(site[1]!.split(/[/?#]/)[0]!, input);
 
   const prefix = /^([a-z]+):(.+)$/i.exec(input);
   const eco = prefix && PREFIX[prefix[1]!.toLowerCase()];
-  if (prefix && !eco) throw new InputError(`Unknown ecosystem "${prefix[1]}". Use npm:, pypi:, cargo:, nuget: or maven:`);
+  if (prefix && !eco) throw new InputError(`Unknown ecosystem "${prefix[1]}". Use npm:, pypi:, cargo:, nuget:, maven: or site:`);
   return fromSpec(eco ?? 'npm', eco ? prefix[2]! : input, input);
+}
+
+// only public names: we never fetch the site, but an ip or intranet name has nothing to check against
+const PRIVATE_HOST = /^(?:\d+(?:\.\d+){3}|\[.*\])$|^localhost$|\.(?:local|localhost|internal|lan|home|test|example|invalid)$/;
+
+function fromHost(raw: string, input: string): Subject {
+  let host: string;
+  try {
+    host = new URL(`https://${raw}`).hostname.replace(/\.$/, ''); // punycode, lowercase
+  } catch {
+    throw new InputError(`Not a valid domain: ${input}`);
+  }
+  if (CODE_HOSTS.has(host.replace(/^www\./, ''))) throw new InputError(`Only GitHub repos can be checked right now, ${host} isn't supported yet: ${input}`);
+  if (!host.includes('.') || PRIVATE_HOST.test(host)) throw new InputError(`Only public domain names can be checked: ${input}`);
+  return { ecosystem: 'site', name: host, input };
 }
 
 function fromSpec(ecosystem: PackageEcosystem, spec: string, input: string): Subject {

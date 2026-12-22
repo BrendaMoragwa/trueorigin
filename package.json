@@ -1,7 +1,7 @@
 {
   "name": "trueorigin",
   "version": "0.2.0",
-  "description": "Check that a package or repo is the official source before you or your AI agent installs it",
+  "description": "Check that a package, repo or website is the official source before you or your AI agent installs from it",
   "author": "Brenda Moragwa Ondieki (https://github.com/BrendaMoragwa)",
   "repository": {
     "type": "git",
@@ -34,6 +34,7 @@
     "build": "tsc -p tsconfig.json",
     "test": "tsc -p tsconfig.test.json && node scripts/test.mjs",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "confusables": "node scripts/confusables.mjs",
     "prepublishOnly": "npm test && npm run build"
   },
   "keywords": [
@@ -51,6 +52,7 @@
     "nuget",
     "maven",
     "lockfile",
+    "phishing",
     "github"
   ],
   "license": "Apache-2.0",

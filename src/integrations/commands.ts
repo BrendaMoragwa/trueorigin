@@ -1,10 +1,10 @@
-// works out what a shell command would download (installs and clones).
+// works out what a shell command would download (installs, clones, and install scripts it runs).
 // anything it doesn't recognise is left alone, never blocked.
 
 import { CLEAN_INSTALL_COMMANDS, INSTALL_COMMANDS, installSpecs, specToInput } from './npm-args.js';
 
 export interface InstallTargets {
-  /** trueorigin inputs (npm names, pypi:/cargo: specs, github urls) */
+  /** trueorigin inputs (npm names, pypi:/cargo: specs, github urls, sites of install scripts) */
   inputs: string[];
   /** a bare `npm install` & co: the targets are whatever package.json lists */
   readsPackageJson: boolean;
@@ -31,15 +31,47 @@ export function installTargets(line: string, dialect: Dialect = 'bash'): Install
 export const commandTargets = (argv: readonly string[]): InstallTargets => merge([stripPrefixes(argv)]);
 
 function merge(commands: string[][]): InstallTargets {
-  const inputs = new Set<string>();
-  const requirementFiles: string[] = [];
-  let readsPackageJson = false;
+  const t: InstallTargets = { inputs: [], readsPackageJson: false, requirementFiles: [] };
+  collect(commands, t, false);
+  return { inputs: [...new Set(t.inputs)], readsPackageJson: t.readsPackageJson, requirementFiles: [...new Set(t.requirementFiles)] };
+}
+
+// install scripts: curl ... | sh, irm ... | iex, bash <(curl ...), sh -c "$(curl ...)"
+const FETCHERS = new Set(['curl', 'wget', 'iwr', 'irm', 'invoke-webrequest', 'invoke-restmethod']);
+const SHELLS = new Map<string, Dialect>([
+  ...['sh', 'bash', 'zsh', 'dash', 'ksh'].map((s) => [s, 'bash'] as const),
+  ...['iex', 'invoke-expression', 'pwsh', 'powershell'].map((s) => [s, 'powershell'] as const),
+]);
+const SCRIPT_FLAGS = new Set(['-c', '-command', '/c']);
+
+function collect(commands: readonly string[][], t: InstallTargets, inShell: boolean): void {
+  // a shell anywhere in the line may be running what was fetched, so the fetched url counts
+  const runs = inShell || commands.some(([tool]) => SHELLS.has(tool ?? ''));
   for (const argv of commands) {
-    const found = targetsOf(argv, requirementFiles);
-    if (found === 'package.json') readsPackageJson = true;
-    else for (const i of found) inputs.add(i);
+    const tool = argv[0] ?? '';
+    const shell = SHELLS.get(tool);
+    const at = shell ? argv.findIndex((a, i) => i > 0 && SCRIPT_FLAGS.has(a.toLowerCase())) : -1;
+    const script = at > 0 ? argv[at + 1] : undefined;
+    if (shell && script) collect(splitCommands(script, shell).map(stripPrefixes), t, true);
+    else if (runs && FETCHERS.has(tool)) t.inputs.push(...argv.slice(1).flatMap(scriptSource));
+    else {
+      const found = targetsOf(argv, t.requirementFiles);
+      if (found === 'package.json') t.readsPackageJson = true;
+      else t.inputs.push(...found);
+    }
   }
-  return { inputs: [...inputs], readsPackageJson, requirementFiles: [...new Set(requirementFiles)] };
+}
+
+/** a script url -> what to check: the repo for github-hosted scripts, the site for the rest */
+function scriptSource(arg: string): string[] {
+  if (!/^https?:\/\//i.test(arg)) return [];
+  const gh = /^https?:\/\/(?:raw\.githubusercontent\.com|github\.com)\/([\w.-]+)\/([\w.-]+)/i.exec(arg);
+  if (gh) return [`https://github.com/${gh[1]}/${gh[2]}`];
+  try {
+    return [new URL(arg).origin];
+  } catch {
+    return [];
+  }
 }
 
 // splits a command line into simple commands: quotes, escapes, ; && || | & newlines, parens

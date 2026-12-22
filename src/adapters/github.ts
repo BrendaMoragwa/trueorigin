@@ -33,12 +33,27 @@ interface RepoJson {
   stargazers_count?: number;
   language?: string | null;
   owner?: { type?: string };
+  /** the repo's website field, set by its owner */
+  homepage?: string | null;
 }
 
 type Soft = ReturnType<typeof softly>;
 type Imitation = Pick<RepoFacts, 'embeds' | 'lookalikeOf' | 'similarRepo'>;
 
 const seg = encodeURIComponent;
+
+export interface RepoSummary {
+  repo: RepoRef;
+  stars: number;
+  homepage?: string;
+  createdAt?: string;
+}
+
+const summaries = (items: RepoJson[] | undefined): RepoSummary[] =>
+  (Array.isArray(items) ? items : []).flatMap((i) => {
+    const r = !i.fork && ref(i.full_name);
+    return r ? [{ repo: r, stars: i.stargazers_count ?? 0, ...(i.homepage && { homepage: i.homepage }), ...(i.created_at && { createdAt: i.created_at }) }] : [];
+  });
 const ref = (fullName: string) => parseRepoUrl(`github.com/${fullName}`);
 
 export class GitHubApi {
@@ -74,6 +89,17 @@ export class GitHubApi {
         const r = ref(i.full_name);
         return r ? [{ repo: r, stars: i.stargazers_count }] : [];
       });
+  }
+
+  /** an account's own repos, most recently pushed first: one call, with stars, website and age */
+  async ownedRepos(login: string): Promise<RepoSummary[]> {
+    return summaries(await getJson<RepoJson[]>(this.http, `${API}/users/${seg(login)}/repos?type=owner&sort=pushed&per_page=100`));
+  }
+
+  /** most starred repos whose readme or description mentions `text` */
+  async mentioning(text: string): Promise<RepoSummary[]> {
+    const qs = encodeURIComponent(`"${text}" in:readme,description fork:false`);
+    return summaries((await getJson<{ items?: RepoJson[] }>(this.http, `${API}/search/repositories?q=${qs}&sort=stars&order=desc&per_page=10`))?.items);
   }
 
   /** current owner/name after renames/transfers (the api redirects) */

@@ -29,9 +29,9 @@ const TOOL = {
   name: 'verify_source',
   title: 'Verify official source',
   description:
-    'Checks whether packages or GitHub repos are the official source, before you install, recommend or clone them. ' +
-    'Catches typosquats, made-up package names, made-up versions, forks and copies, and says what the real one is. ' +
-    'Accepts npm names (axios, @scope/pkg@1.2.3), pypi:name==version, cargo:name@version, nuget:Name@version, maven:group:artifact@version, and GitHub URLs.',
+    'Checks whether packages, GitHub repos or websites are the official source, before you install, recommend, clone or download from them. ' +
+    'Catches typosquats, made-up package names and domains, made-up versions, forks, copies and look-alike sites, and says what the real one is. ' +
+    'Accepts npm names (axios, @scope/pkg@1.2.3), pypi:name==version, cargo:name@version, nuget:Name@version, maven:group:artifact@version, GitHub URLs and other https:// URLs.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -40,7 +40,11 @@ const TOOL = {
         items: { type: 'string' },
         minItems: 1,
         maxItems: MAX_SOURCES,
-        description: 'Packages or GitHub repo URLs to check, e.g. ["axios", "pypi:requests", "https://github.com/axios/axios"]',
+        description: 'Packages, GitHub repo URLs or site URLs to check, e.g. ["axios", "pypi:requests", "https://github.com/axios/axios", "https://pytorch.org"]',
+      },
+      for: {
+        type: 'string',
+        description: 'For site URLs: the package or repo the site should belong to, e.g. "pypi:torch". Without it the project is worked out from the domain name.',
       },
     },
     required: ['sources'],
@@ -65,7 +69,7 @@ const SCAN_TOOL = {
 };
 
 const INSTRUCTIONS =
-  'Before adding a dependency, suggesting a package, or cloning a repo, call verify_source with it. ' +
+  'Before adding a dependency, suggesting a package, cloning a repo, or downloading from or linking to a website, call verify_source with it. ' +
   'If the answer is NOT OFFICIAL or DOESN\'T EXIST, use the official source it gives instead. ' +
   'To check a whole project, call scan_project.';
 
@@ -136,8 +140,9 @@ export class McpServer {
       // bad arguments are a tool error the model can read and fix, not a protocol error
       return toolError(`"sources" must be a list of 1 to ${MAX_SOURCES} strings.`);
     }
+    if (args.for !== undefined && (typeof args.for !== 'string' || !args.for.trim())) return toolError('"for" must be a package or GitHub repo, e.g. "pypi:torch".');
 
-    const results = await this.engine.verifyMany(sources as string[]);
+    const results = await this.engine.verifyMany(sources as string[], undefined, undefined, args.for ? { for: args.for } : {});
     const structured = results.map((r, i) => (r instanceof Error ? { input: sources[i] as string, error: r.message } : r));
     const text = results.map((r, i) => (r instanceof Error ? `${sources[i]}: could not check (${r.message})` : summarize(r))).join('\n\n');
     return { content: [{ type: 'text', text }], structuredContent: { results: structured } };
@@ -156,7 +161,7 @@ export class McpServer {
 
     const { files, found, all, problems, official, failed } = report;
     const text = [
-      `Scanned ${files.join(', ')}: ${found} dependencies${found > all.length ? `, checked the first ${all.length}` : ''}.`,
+      `Scanned ${files.join(', ')}: ${found} ${found === 1 ? 'dependency' : 'dependencies'}${found > all.length ? `, checked the first ${all.length}` : ''}.`,
       ...problems.map((r) => `${summarize(r.result)}\nListed in ${r.files.join(', ')}`),
       ...failed.map((r) => `${r.input}: could not check (${r.error.message})`),
       // the model only needs the problems spelled out; a long list of fine names is wasted context

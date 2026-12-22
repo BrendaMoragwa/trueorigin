@@ -20,6 +20,7 @@ export interface NpmManifest {
   name: string;
   version: string;
   repository?: string | { url?: string; directory?: string };
+  homepage?: string;
   deprecated?: unknown;
   dist?: { attestations?: unknown };
 }

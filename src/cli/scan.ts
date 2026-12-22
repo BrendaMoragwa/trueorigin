@@ -12,6 +12,8 @@ import { c, formatVerdict, label, type FormatOptions } from './format.js';
 // past this, listing every official name is just noise (--json has them all)
 const LIST_OFFICIAL = 40;
 
+const deps = (n: number) => `${n} ${n === 1 ? 'dependency' : 'dependencies'}`;
+
 export interface ScanOptions extends FormatOptions {
   json: boolean;
   lockfiles: boolean;
@@ -24,7 +26,7 @@ export async function scan(engine: TrueOrigin, paths: readonly string[], opts: S
     report = await scanProjects(engine, paths, {
       lockfiles: opts.lockfiles,
       onStart(files, n) {
-        if (live) process.stderr.write(c.dim(`Checking ${n} dependencies from ${files.join(', ')}...\n`));
+        if (live) process.stderr.write(c.dim(`Checking ${deps(n)} from ${files.join(', ')}...\n`));
       },
       // a lockfile scan can take a minute, so show it moving
       onProgress(done, total) {
@@ -60,7 +62,7 @@ function render({ problems, failed, official, all }: ScanReport, opts: FormatOpt
     out.push(`${c.red('error')}  ${r.input} ${c.dim(`(${r.files.join(', ')})`)}: ${why}`, '');
   }
   if (official.length) {
-    out.push(`${label('VERIFIED_OFFICIAL')}  ${official.length} ${official.length === 1 ? 'dependency' : 'dependencies'}`);
+    out.push(`${label('VERIFIED_OFFICIAL')}  ${deps(official.length)}`);
     const names = official.length <= LIST_OFFICIAL ? official.map((r) => displayPurl(r.result.subject)).join(', ') : '(--json lists them all)';
     out.push(c.dim(`  ${names}`), '');
   }

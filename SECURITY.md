@@ -13,7 +13,8 @@ Things I especially want to hear about:
 ## How it's built
 
 - verdicts are rules, no AI reads untrusted content
-- only fixed HTTPS API hosts are contacted, checked again on every redirect, with timeouts and size limits
+- only fixed HTTPS API hosts are contacted, checked again on every redirect, with timeouts and size limits. The exception is RDAP servers for domain ages, and only the ones in IANA's bootstrap file.
+- websites being checked are never fetched, so an agent can't point trueorigin at an internal address. IPs, `localhost` and intranet names are refused.
 - the GitHub token is only sent to api.github.com
 - fetched content is parsed, never executed
 - control/ANSI/bidi characters are stripped before printing
@@ -35,6 +36,9 @@ Things trueorigin doesn't catch yet, so you know what you're relying on:
 - **Shell parsing is best effort.** Anything the hook can't read (aliases, `$(...)`, scripts that install things) passes through untouched rather than being blocked.
 - **The hook fails open** by default: if trueorigin can't check (offline, rate limited), the command runs, with a note to Claude. Set `TRUEORIGIN_HOOK_STRICT=1` to block instead.
 - **The local cache is trusted.** Anyone who can write to your cache folder can change results, but they could also change trueorigin itself.
-- **The data sources are trusted:** npm, PyPI, crates.io, NuGet, Maven Central, RubyGems, Packagist, GitHub, deps.dev and ecosyste.ms, plus two lists of popular packages ([top-pypi-packages](https://github.com/hugovk/top-pypi-packages), [npm-high-impact](https://github.com/wooorm/npm-high-impact)) used for typo checks.
+- **The data sources are trusted:** npm, PyPI, crates.io, NuGet, Maven Central, RubyGems, Packagist, GitHub, deps.dev and ecosyste.ms, plus two lists of popular packages ([top-pypi-packages](https://github.com/hugovk/top-pypi-packages), [npm-high-impact](https://github.com/wooorm/npm-high-impact)) used for typo checks. Website checks also use dns.google, IANA's RDAP bootstrap, the domain's own RDAP server and the Public Suffix List. Those see the domain you're checking, nothing else.
+- **A project's website field is trusted.** Whoever can edit it on the official repo already controls the repo.
+- **GitHub accounts named like a domain.** `python.org` matches github.com/python because of a repo with 5,000+ stars that's over a year old. Faking that means buying stars and then going unnoticed for a year.
+- **Patient phishing domains.** A look-alike domain older than 180 days is CAN'T CONFIRM, not NOT OFFICIAL, because old look-alikes are often the project's own (reactjs.org). On TLDs with no registration dates (.io, .sh) a look-alike is NOT OFFICIAL, but only moderately.
 - **No typo check for Maven.** Maven Central publishes no download numbers to compare against. Central does verify who owns each group ID, which limits how close a fake can get.
 - **Owner overlap decides monorepo siblings.** A package in another package's repo counts as official when the two share an owner. An attacker would have to be added as an owner of the real package first, at which point they can publish to it directly anyway.

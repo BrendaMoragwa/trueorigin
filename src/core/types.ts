@@ -1,15 +1,17 @@
-/** registries we know. packages can be checked on all but gem and composer; repo checks use all of them */
+/** registries we know. packages can be checked on all but gem and composer; repo and site checks use all of them */
 export type RegistryId = PackageEcosystem | 'gem' | 'composer';
 
 export type PackageEcosystem = 'npm' | 'pypi' | 'cargo' | 'nuget' | 'maven';
-export type Ecosystem = PackageEcosystem | 'github';
+export type Ecosystem = PackageEcosystem | 'github' | 'site';
 
 export interface Subject {
   ecosystem: Ecosystem;
-  /** package name, or "owner/repo" for github */
+  /** package name, "owner/repo" for github, the (punycode) host for a site */
   name: string;
   version?: string;
   input: string;
+  /** sites only: the package or repo the site should belong to (--for) */
+  for?: string;
 }
 
 /** github repo, lowercased */
@@ -165,7 +167,56 @@ export interface RepoFacts {
   errors: string[];
 }
 
-export type Facts = PackageFacts | RepoFacts;
+/** a site some project lists as its home, and who lists it */
+export interface ListedSite {
+  /** registrable domain, e.g. pytorch.org (or requests.readthedocs.io on shared hosting) */
+  site: string;
+  url: string;
+  /** "PyPI page", "github.com/pytorch/pytorch" */
+  source: string;
+}
+
+/** the project a site was compared against */
+export interface SiteProject {
+  /** npm "next", github.com/pytorch/pytorch */
+  label: string;
+  canonical: string;
+  /** asked = --for. same = the site has the project's name. doctored = the name plus decoy words, or a typo of it */
+  how: 'asked' | 'same' | 'doctored';
+  /** "225.0M/week", "98.1k stars" */
+  popularity?: string;
+  sites: ListedSite[];
+}
+
+export interface SiteFacts {
+  kind: 'site';
+  /** as asked, in punycode */
+  host: string;
+  /** set when it differs from `host` (internationalized names) */
+  unicodeHost?: string;
+  /** registrable domain: what someone actually owns */
+  site: string;
+  /** a site that hosts pages for many projects (docs.rs, npmjs.com), so the domain says nothing */
+  sharedHost?: boolean;
+  /** dns says the host exists. undefined = couldn't ask */
+  resolves?: boolean;
+  /** rdap. undefined = no rdap for this tld, or the lookup failed */
+  registered?: boolean;
+  registeredAt?: string;
+  ageDays?: number;
+  /** why there's no registration date */
+  ageUnknown?: 'tld' | 'error';
+  project?: SiteProject;
+  /** --for named something that isn't official itself, so it can't vouch for anything */
+  forRejected?: string;
+  /** the plain latin name an internationalized one passes for (a greek o in pytorch.org reads as pytorch.org) */
+  readsAs?: string;
+  /** a label mixes latin with another alphabet, which browsers won't even display as text */
+  mixedScripts?: boolean;
+  errors: string[];
+}
+
+export type Facts = PackageFacts | RepoFacts | SiteFacts;
 
 export interface HttpResult {
   status: number;

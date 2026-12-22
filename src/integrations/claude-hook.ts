@@ -1,4 +1,4 @@
-// Claude Code PreToolUse hook: check what a shell command would install or clone, before it runs.
+// Claude Code PreToolUse hook: check what a shell command would install, clone or download and run, before it runs.
 // https://code.claude.com/docs/en/hooks
 //
 // we never answer "allow": that would skip the user's permission prompt. a clean command gets no
@@ -56,7 +56,7 @@ export async function claudeCodeHook(engine: () => TrueOrigin, input: HookInput,
   if (blocked.length) {
     // written as plain facts: this text goes to Claude as the reason the command was denied
     const reason = [
-      'trueorigin blocked this command because it would install or clone something that is not an official source:',
+      'trueorigin blocked this command because it would install, clone or run something that is not an official source:',
       ...blocked.map((b) => `- ${b}`),
       'Use the official source instead, or ask the user before going ahead.',
     ].join('\n');

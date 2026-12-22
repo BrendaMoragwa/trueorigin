@@ -6,7 +6,7 @@ import { basename } from 'node:path';
 import { typoCandidates } from '../core/similarity.js';
 import type { Downloads, HttpClient, RepoRef } from '../core/types.js';
 import { getJson, HttpError } from './http.js';
-import { earliest, onlyValid, ownerNames, reposFrom, type Registry, type RegistryPackage } from './registries.js';
+import { earliest, homepagesFrom, onlyValid, ownerNames, reposFrom, type Registry, type RegistryPackage } from './registries.js';
 import { rankNeighbours, type PackageStats, type StatsSource } from './stats.js';
 
 const FLAT = 'https://api.nuget.org/v3-flatcontainer';
@@ -115,6 +115,7 @@ export class NuGetSource implements Registry {
       ...(version && !found && { versionMissing: true }),
       ...(downloads && { downloads }),
       repos: reposFrom([repo, nuspec && tag(nuspec, 'projectUrl')]),
+      ...homepagesFrom([nuspec && tag(nuspec, 'projectUrl')]),
       ...(hit?.verified && { ownerVerified: true }),
     };
   }

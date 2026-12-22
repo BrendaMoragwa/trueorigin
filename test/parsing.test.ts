@@ -36,8 +36,8 @@ describe('parseSubject', () => {
     }
   });
 
-  it('explains that websites are not supported yet', () => {
-    assert.throws(() => parseSubject('https://practice-makes-safe.org/'), /not websites/);
+  it('treats other urls as websites', () => {
+    assert.deepEqual(parseSubject('https://practice-makes-safe.org/'), { ecosystem: 'site', name: 'practice-makes-safe.org', input: 'https://practice-makes-safe.org/' });
   });
 
   it("says other code hosts aren't supported yet, rather than calling them websites", () => {

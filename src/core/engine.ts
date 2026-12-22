@@ -2,8 +2,13 @@ import { mapLimit } from './limit.js';
 import { toPurl } from './purl.js';
 import { decide } from './rules.js';
 import { clean } from './sanitize.js';
-import { parseSubject } from './subject.js';
+import { InputError, parseSubject } from './subject.js';
 import type { Ecosystem, SourceAdapter, Subject, Verdict } from './types.js';
+
+export interface VerifyOptions {
+  /** sites only: the package or repo the site should belong to */
+  for?: string;
+}
 
 export class TrueOrigin {
   private readonly adapters: ReadonlyMap<Ecosystem, SourceAdapter>;
@@ -13,8 +18,8 @@ export class TrueOrigin {
   }
 
   /** throws InputError on bad input, or the lookup error if a critical lookup (the registry) fails */
-  async verify(input: string): Promise<Verdict> {
-    const subject = parseSubject(input);
+  async verify(input: string, opts: VerifyOptions = {}): Promise<Verdict> {
+    const subject = withFor(parseSubject(input), opts.for);
     const adapter = this.adapters.get(subject.ecosystem);
     if (!adapter) throw new Error(`No adapter for ${subject.ecosystem}`);
 
@@ -33,7 +38,7 @@ export class TrueOrigin {
   }
 
   /** verify() for a list, with shared lookups batched first. never throws, failures come back as Errors */
-  async verifyMany(inputs: readonly string[], concurrency = 4, onProgress?: (done: number, total: number) => void): Promise<(Verdict | Error)[]> {
+  async verifyMany(inputs: readonly string[], concurrency = 4, onProgress?: (done: number, total: number) => void, opts: VerifyOptions = {}): Promise<(Verdict | Error)[]> {
     const byEcosystem = new Map<Ecosystem, Subject[]>();
     for (const input of inputs) {
       try {
@@ -50,9 +55,15 @@ export class TrueOrigin {
 
     let done = 0;
     return mapLimit(inputs, concurrency, async (i) => {
-      const r = await this.verify(i).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
+      const r = await this.verify(i, opts).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
       onProgress?.(++done, inputs.length);
       return r;
     });
   }
+}
+
+function withFor(s: Subject, project: string | undefined): Subject {
+  if (!project) return s;
+  if (s.ecosystem !== 'site') throw new InputError(`--for only applies to websites, not ${s.input}`);
+  return { ...s, for: project };
 }

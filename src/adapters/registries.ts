@@ -32,6 +32,8 @@ export interface RegistryPackage {
   released?: string;
   /** published under a prefix the registry verified for its owner (nuget) */
   ownerVerified?: boolean;
+  /** homepage and docs urls the package lists, for site checks */
+  homepages?: string[];
   /** accounts that can publish it, lowercased, when the response includes them */
   owners?: string[];
 }
@@ -58,6 +60,12 @@ export interface Registry {
   same(a: string, b: string): boolean;
   /** name to try when all we have is the repo. maven's group id can't be guessed from one */
   guess?(repo: RepoRef): string;
+}
+
+/** web urls (not github) a package lists as its homepage or docs, as a spreadable field */
+export function homepagesFrom(urls: readonly (string | null | undefined)[]): Pick<RegistryPackage, 'homepages'> {
+  const out = [...new Set(urls.filter((u): u is string => typeof u === 'string' && /^https?:\/\//i.test(u) && !/^https?:\/\/(?:www\.)?github\.com\//i.test(u)))];
+  return out.length ? { homepages: out } : {};
 }
 
 /** github repos from a list of urls, deduped, in order */
@@ -142,6 +150,7 @@ export class NpmSource implements Registry {
       ...(m.dist?.attestations ? { attested: true } : {}),
       ...(/-security$/.test(m.version) && ref?.owner === 'npm' && ref.repo === 'security-holder' && { securityHolder: true }),
       ...(/^0.0.0-stage/.test(m.version) && { staging: true }),
+      ...homepagesFrom([m.homepage]),
     };
   }
   // deps.dev is much smaller than npm's full packument, but can take a day to index a new package
@@ -197,6 +206,14 @@ export class PypiSource implements Registry {
       repos: reposFrom([...keyed, j.info.home_page, j.info.download_url]),
       ...(released && { released }),
       ...(owners.length && { owners }),
+      // not every project url is a site of theirs (funding, chat, twitter), so only home and docs keys
+      ...homepagesFrom([
+        j.info.home_page,
+        ...Object.entries(urls)
+          .filter(([k]) => /home|doc|website/i.test(k))
+          .sort(([a], [b]) => Number(/doc/i.test(a)) - Number(/doc/i.test(b))) // homepage before docs
+          .map(([, u]) => u),
+      ]),
     };
   }
   // same url as an unpinned lookup, so normally a cache hit
@@ -209,7 +226,16 @@ export class PypiSource implements Registry {
 const rank = (key: string) => (/source|repo|code|github/i.test(key) ? 0 : 1);
 
 interface CrateJson {
-  crate: { name: string; max_stable_version?: string | null; max_version?: string; repository?: string | null; homepage?: string | null; recent_downloads?: number | null; created_at?: string };
+  crate: {
+    name: string;
+    max_stable_version?: string | null;
+    max_version?: string;
+    repository?: string | null;
+    homepage?: string | null;
+    documentation?: string | null;
+    recent_downloads?: number | null;
+    created_at?: string;
+  };
   versions?: { num?: string; created_at?: string }[];
 }
 
@@ -242,6 +268,7 @@ export class CargoSource implements Registry {
       ...(downloads && { downloads }),
       repos: reposFrom([c.repository, c.homepage]),
       ...(released && { released }),
+      ...homepagesFrom([c.homepage, c.documentation]),
     };
   }
   async created(name: string): Promise<Date | undefined> {
@@ -275,7 +302,13 @@ export class GemSource implements Registry {
     const j = await getJson<GemJson>(this.http, `https://rubygems.org/api/v1/gems/${enc(name)}.json`);
     if (!j) return undefined;
     const released = earliest([j.version_created_at]);
-    return { name: j.name, ...(j.version && { version: j.version }), repos: reposFrom([j.source_code_uri, j.homepage_uri, j.bug_tracker_uri]), ...(released && { released }) };
+    return {
+      name: j.name,
+      ...(j.version && { version: j.version }),
+      repos: reposFrom([j.source_code_uri, j.homepage_uri, j.bug_tracker_uri]),
+      ...(released && { released }),
+      ...homepagesFrom([j.homepage_uri]),
+    };
   }
 }
 
@@ -307,6 +340,7 @@ export class ComposerSource implements Registry {
       ...(latest.version && { version: latest.version }),
       repos: reposFrom([latest.source?.url, latest.support?.source, latest.homepage]),
       ...(released && { released }),
+      ...homepagesFrom([latest.homepage]),
     };
   }
 }

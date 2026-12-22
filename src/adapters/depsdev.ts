@@ -38,8 +38,21 @@ interface ProjectVersionsJson {
 // and GO_ORIGIN is the module path itself, so neither proves anything.
 const SIGNED = new Set(['SLSA_ATTESTATION', 'PYPI_PUBLISH_ATTESTATION']);
 
+export interface ProjectInfo {
+  /** the repo's website field, as its owner set it */
+  homepage?: string;
+  stars?: number;
+}
+
 export class DepsDev {
   constructor(private readonly http: HttpClient) {}
+
+  /** a repo's homepage and stars, without spending the github api's rate limit */
+  async project(r: RepoRef): Promise<ProjectInfo | undefined> {
+    const j = await getJson<{ homepage?: string; starsCount?: number }>(this.http, `${BASE}/projects/${encodeURIComponent(`github.com/${repoSlug(r)}`)}`);
+    if (!j) return undefined;
+    return { ...(typeof j.homepage === 'string' && j.homepage && { homepage: j.homepage }), ...(typeof j.starsCount === 'number' && { stars: j.starsCount }) };
+  }
 
   /** first and latest release. 49KB for preact's 293 versions, so only fetched when needed */
   async releases(system: DepsSystem, name: string): Promise<Releases | undefined> {

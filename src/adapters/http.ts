@@ -17,6 +17,10 @@ export const ALLOWED_HOSTS: ReadonlySet<string> = new Set([
   'repo1.maven.org',
   'packages.ecosyste.ms',
   'hugovk.dev',
+  // site checks
+  'dns.google',
+  'data.iana.org',
+  'publicsuffix.org',
 ]);
 
 // crates.io rejects requests without a descriptive user agent
@@ -28,6 +32,8 @@ const MAX_REDIRECTS = 3;
 
 export interface HttpOptions {
   cache?: Cache;
+  /** rdap servers, added as IANA's bootstrap file names them (see Rdap) */
+  rdapHosts?: ReadonlySet<string>;
   githubToken?: string;
   timeoutMs?: number;
   maxBytes?: number;
@@ -42,8 +48,8 @@ export class HttpError extends Error {
   }
 }
 
-export function assertAllowed(url: URL): void {
-  if (url.protocol !== 'https:' || !ALLOWED_HOSTS.has(url.hostname) || url.username || url.password || url.port) {
+export function assertAllowed(url: URL, extra?: ReadonlySet<string>): void {
+  if (url.protocol !== 'https:' || !(ALLOWED_HOSTS.has(url.hostname) || extra?.has(url.hostname)) || url.username || url.password || url.port) {
     throw new HttpError(`Blocked request to non-allowlisted URL: ${url.origin}`);
   }
 }
@@ -80,7 +86,7 @@ export class FetchHttpClient implements HttpClient {
   private async fetchFollowing(start: URL): Promise<HttpResult> {
     let url = start;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      assertAllowed(url); // check every hop, not just the first url
+      assertAllowed(url, this.opts.rdapHosts); // check every hop, not just the first url
       const res = await this.fetchFn(url, {
         headers: this.headers(url),
         redirect: 'manual',
@@ -99,6 +105,7 @@ export class FetchHttpClient implements HttpClient {
 
   private headers(url: URL): Record<string, string> {
     const h: Record<string, string> = { 'user-agent': this.opts.userAgent ?? USER_AGENT, accept: 'application/json' };
+    if (this.opts.rdapHosts?.has(url.hostname)) h.accept = 'application/rdap+json, application/json';
     // never send the token anywhere but the github api
     if (url.hostname === 'api.github.com') {
       h.accept = 'application/vnd.github+json';

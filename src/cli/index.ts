@@ -14,7 +14,7 @@ import { scan } from './scan.js';
 const HELP = `trueorigin - check that a package or repo is the official source
 
 Usage
-  trueorigin check <name|url>...   Verify packages or GitHub repos
+  trueorigin check <name|url>...   Verify packages, GitHub repos or websites
   trueorigin scan [path...]        Verify every dependency a project lists (default: this folder)
   trueorigin [--block] <install command>
                                    Verify what it would install, then run it
@@ -39,6 +39,8 @@ Inputs
   maven:com.google.guava:guava     Maven Central artifact (group:artifact[@version])
   https://github.com/o/r           any GitHub repo (checked against all of the above,
                                    plus RubyGems and Packagist)
+  https://pytorch.org, site:x.dev  a website: is it the one the project itself lists?
+                                   add --for pypi:torch to say which project
 
 Scan reads package.json, requirements*.txt, pyproject.toml, Cargo.toml, *.csproj,
 packages.config, Directory.Packages.props, pom.xml, build.gradle(.kts) and
@@ -51,6 +53,7 @@ Options
   -d, --details Also show the detailed verdict level
   --json        Machine-readable output, with the detailed verdict levels
   --lockfile    scan: read lockfiles too (slower: every transitive package)
+  --for <x>     check: the package or repo a website should belong to
   --block       Stop installs that aren't official or don't exist
   --no-cache    Skip the local cache
   -v, --version
@@ -135,6 +138,7 @@ async function check(cmd: 'check' | 'scan', argv: string[], defaults: { json: bo
       quiet: { type: 'boolean', short: 'q' },
       'no-cache': { type: 'boolean' },
       lockfile: { type: 'boolean' },
+      for: { type: 'string' },
     },
   });
   const fmt = { evidence: !(defaults.quiet || values.quiet), level: defaults.details || !!values.details };
@@ -147,7 +151,7 @@ async function check(cmd: 'check' | 'scan', argv: string[], defaults: { json: bo
     return 1;
   }
 
-  const results = await engine.verifyMany(positionals);
+  const results = await engine.verifyMany(positionals, undefined, undefined, values.for ? { for: values.for } : {});
 
   let code = 0;
   const out: unknown[] = [];

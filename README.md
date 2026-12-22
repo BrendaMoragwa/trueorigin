@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/BrendaMoragwa/trueorigin/actions/workflows/ci.yml/badge.svg)](https://github.com/BrendaMoragwa/trueorigin/actions/workflows/ci.yml)
 
-Checks whether a package or repo is the official source before you (or your coding agent) install it.
+Checks whether a package, repo or website is the official source before you (or your coding agent) install from it.
 
 AI agents install packages and clone repos all the time, sometimes from names they made up. Attackers know this and publish typosquats, register hallucinated names, and push look-alike copies of popular repos to GitHub. Most supply chain tools check that a package matches the repo it *claims*. trueorigin checks whether that claim is true in the first place.
 
@@ -46,6 +46,8 @@ trueorigin check cargo:serde
 trueorigin check nuget:Newtonsoft.Json@13.0.3
 trueorigin check maven:com.google.guava:guava
 trueorigin check https://github.com/axios/axios
+trueorigin check https://pytorch.org
+trueorigin check https://pytorch-download.com --for pypi:torch
 trueorigin check -q axios                    # just the answer
 trueorigin check -d axios                    # also the detailed level
 trueorigin check axios lodash zod --json
@@ -99,13 +101,45 @@ trueorigin: 0 ok, 0 warning(s), 1 blocked
 Stopped before running pip. Run `trueorigin check <name>` for details, or retry without --block.
 ```
 
-Set `GITHUB_TOKEN` if you check a lot of GitHub repos, since the unauthenticated API limit is 60 requests/hour. `TRUEORIGIN_MODE=block` makes `--block` the default.
+Set `GITHUB_TOKEN` if you check a lot of GitHub repos or websites, since the unauthenticated API limit is 60 requests/hour. `TRUEORIGIN_MODE=block` makes `--block` the default.
+
+## Websites
+
+```
+$ trueorigin check -q https://pytorch.org https://get-pytorch.com https://nextjs.org
+OFFICIAL  https://pytorch.org
+  Official site of PyPI "torch".
+
+DOESN'T EXIST  https://get-pytorch.com
+  This domain isn't registered. Did you mean pytorch.org?
+  Official source: https://pytorch.org
+
+OFFICIAL  https://nextjs.org
+  Official site of npm "next".
+```
+
+A site counts as official when the project lists it, either on its package page (npm, PyPI, crates.io, NuGet) or in its repo's website field. The site itself is never fetched. A clone of pytorch.org has the same GitHub links as the real one, so nothing on the page is evidence.
+
+Use `--for pypi:torch` to say which project you expect. Without it, the project is worked out from the domain: a popular package with that name (`nextjs.org` is npm `next`, `pytorch.org` is PyPI `torch`, `flask.palletsprojects.com` is PyPI `flask`), then a GitHub account with that name (`python.org` is github.com/python, `git-scm.com` is github.com/git), then GitHub repos that mention the domain (`code.visualstudio.com` leads to microsoft/vscode). Either way a repo's own website field has to list the domain, and the account needs a repo with 5,000+ stars that's over a year old.
+
+What gets flagged:
+
+- Look-alike names, like `get-pytorch.com`, `nextjs-download.dev`, `pytorch.org.example.net` or a typo of a big package. NOT OFFICIAL if the domain is under 180 days old, CAN'T CONFIRM if it's older, since old ones are often the project's own spare domains (pytorch.com was registered the same day as pytorch.org).
+- Letters from other alphabets that pass for latin ones, like a greek o in `pytorch.org`. NOT OFFICIAL at any age. The list of look-alike letters is Unicode's ([UTS #39](https://www.unicode.org/reports/tr39/)).
+- Domains with no DNS, or that aren't registered: DOESN'T EXIST. Agents make up download links as well as package names.
+- An official site on a domain registered in the last 30 days: CAN'T CONFIRM, in case the old one lapsed and someone else bought it.
+
+Registration dates come from RDAP. `.io`, `.sh` and `.rs` don't publish them, so age can make an answer stronger but never decides it.
+
+Tested on 25 real project sites, all OFFICIAL, and 16 real look-alike domains, none OFFICIAL.
+
+This isn't a replacement for Google Safe Browsing and other blocklists. Those know about sites already reported as malicious. trueorigin catches the look-alike before anyone has reported it, but can't tell you whether a page has malware on it.
 
 ## With AI coding agents
 
 ### Claude Code hook
 
-Checks every install or clone Claude Code is about to run (`npm`, `pnpm`, `yarn`, `bun`, `npx`, `pip` including `-r requirements.txt`, `uv`, `poetry`, `cargo`, `git clone`, `gh repo clone`) and blocks fakes before they run. Claude gets told what the real package is and usually fixes the command itself.
+Checks every install or clone Claude Code is about to run (`npm`, `pnpm`, `yarn`, `bun`, `npx`, `pip` including `-r requirements.txt`, `uv`, `poetry`, `cargo`, `dotnet`, `git clone`, `gh repo clone`), plus install scripts piped into a shell (`curl -fsSL https://... | sh`, `irm https://... | iex`), and blocks fakes before they run. Claude gets told what the real package is and usually fixes the command itself.
 
 Add this to `~/.claude/settings.json` (all projects) or `.claude/settings.json` (one project):
 
@@ -168,6 +202,8 @@ Use both if you can. The MCP tool helps the agent pick the right package, the ho
 | PHP (Packagist) | not yet | yes |
 | Go, C, anything else | n/a | forks, copies, track record |
 
+Websites can be checked for any project listed above, on any public domain.
+
 ## Answers
 
 You get one of four answers, the evidence behind it, and the real package or repo when it's known:
@@ -201,6 +237,7 @@ On top of that:
 - GitHub metadata: forks, renames, archived repos, verified orgs, same-name repos with way more stars, and how long the repo has been around
 - NuGet's reserved prefixes: a name like `Newtonsoft.Json` can only be published by its verified owner, so it can't be squatted
 - monorepos: `regex-syntax` lives in the `regex` repo and `undici-types` in `undici`'s. A package in another package's repo is official when the same people publish both, and impersonation when they don't
+- websites: same idea in the other direction, the package page or repo has to list the domain. Which part of a name someone owns comes from the [Public Suffix List](https://publicsuffix.org) (`docs.pytorch.org` is pytorch.org's, `x.github.io` isn't github.io's)
 
 There's no AI in the decision. It's plain rules, so a README can't talk its way into a pass. More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -220,16 +257,16 @@ Output follows a versioned schema (`schemaVersion: "1"`).
 - Official doesn't mean safe. A maintainer account can still get hijacked, so use this alongside a malware scanner (GuardDog) and a vulnerability scanner (OSV-Scanner).
 - Typo detection skips names shorter than 5 letters, where one-letter changes mostly hit unrelated packages. For PyPI and crates.io it only knows about the top 15,000 and top 500 packages respectively.
 - Scoped npm names are checked for look-alike scopes (`@angullar/core`), against the scopes in the ~20,000 most downloaded packages ([npm-high-impact](https://github.com/wooorm/npm-high-impact)). Only a scope's owner can publish inside it, so `@types/nodee` can't be a typosquat.
-- Websites can't be checked yet, only packages and GitHub repos.
+- Old domains a project no longer lists come back CAN'T CONFIRM even if the project still owns them, like `bun.sh` and `deno.land`. A site for a project with no popular package and under 5,000 stars can't be matched from its name; use `--for`.
 - Only GitHub sources can be confirmed. A project hosted elsewhere (Apache's gitbox, GitLab) comes back CAN'T CONFIRM, with its source named in the evidence.
 - Maven artifacts whose build doesn't state its group in a pom.xml or a plain `group =` line (okhttp sets it in build logic) come back CAN'T CONFIRM.
-- Small packages with no repo or provenance usually come back `UNKNOWN`.
+- Small packages with no repo or provenance usually come back CAN'T CONFIRM.
 - New packages, including trueorigin itself for its first month, come back CAN'T CONFIRM until they're 30 days old or past 1,000 downloads a week. That's on purpose.
 - Repo takeovers are only checked when you check the repo itself (or the hook sees a clone). Package checks don't look at the repo's creation date, since that costs a GitHub API call per package.
 
 ## Roadmap
 
-- official website cross-check, RubyGems/Packagist package checks, Maven/NuGet, lockfiles in `scan`
+- RubyGems/Packagist package checks, GitLab and Codeberg sources
 - Claude Code plugin (one-step install, plus hooks on file writes and prompts), shell integration, pre-commit hook, GitHub Action
 - public dataset of real vs. fake packages with accuracy numbers
 - HTTP API, Docker Hub, Hugging Face, VS Code Marketplace, n8n community nodes, browser extension
