@@ -7,7 +7,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { pomCoordinates, xmlTag } from '../core/pom.js';
 import { normalizePypi } from '../core/purl.js';
 import { parseSubject } from '../core/subject.js';
-import { pipSpecToInput } from './commands.js';
+import { pipSpecToInput, type InstallTargets } from './commands.js';
 import { isLockfile, lockfileDeps } from './lockfiles.js';
 import { depToInput } from './npm-args.js';
 import { inlineTable, tomlEntries, tomlString, tomlStrings } from './toml.js';
@@ -121,6 +121,17 @@ export async function dependenciesOf(file: string, root = dirname(file)): Promis
   if (name === 'libs.versions.toml') return versionCatalogDeps(text);
   if (DOTNET_PROJECT.test(name) || name === 'packages.config' || name === 'Directory.Packages.props') return dotnetDeps(text);
   return [];
+}
+
+/**
+ * everything an install command would pull in: what it names, plus package.json or -r files
+ * when it reads those. leftover shell tokens that aren't package names are dropped.
+ */
+export async function installInputs(t: InstallTargets, cwd: string | undefined): Promise<string[]> {
+  const [pkg, reqs] = cwd
+    ? await Promise.all([t.readsPackageJson ? packageJsonInputs(cwd) : [], Promise.all(t.requirementFiles.map((f) => requirementsInputs(resolve(cwd, f), cwd)))])
+    : [[], []];
+  return unique([...t.inputs, ...pkg, ...reqs.flat()]).filter((i) => identity(i) !== undefined);
 }
 
 /** dependencies a bare `npm install` would pull in */

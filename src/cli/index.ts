@@ -2,12 +2,13 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { createTrueOrigin } from '../index.js';
-import { exitCodeFor, type Mode } from '../core/policy.js';
+import { exitCodeFor } from '../core/policy.js';
 import { InputError } from '../core/subject.js';
 import { claudeCodeHook, failureOutput, type HookInput } from '../integrations/claude-hook.js';
+import { INSTALLERS, toolName } from '../integrations/commands.js';
 import { McpServer, serveStdio } from '../integrations/mcp.js';
 import { c, formatVerdict } from './format.js';
-import { guardNpm } from './guard.js';
+import { guardInstall } from './guard.js';
 import { scan } from './scan.js';
 
 const HELP = `trueorigin - check that a package or repo is the official source
@@ -15,9 +16,20 @@ const HELP = `trueorigin - check that a package or repo is the official source
 Usage
   trueorigin check <name|url>...   Verify packages or GitHub repos
   trueorigin scan [path...]        Verify every dependency a project lists (default: this folder)
-  trueorigin [--block] npm <args>  Verify, then run npm (install/i/add)
+  trueorigin [--block] <install command>
+                                   Verify what it would install, then run it
   trueorigin hook claude-code      Claude Code PreToolUse hook (reads the event on stdin)
   trueorigin mcp                   MCP server over stdio, for Claude, Cursor and other agents
+
+Install commands
+  npm, pnpm, yarn, bun, npx        trueorigin npm install axios
+  pip, uv, poetry, pdm, pipx       trueorigin pip install requests (or -r requirements.txt)
+  python -m pip                    trueorigin py -m pip install requests
+  cargo                            trueorigin cargo add serde
+  dotnet, nuget                    trueorigin dotnet add package Newtonsoft.Json
+  git, gh                          trueorigin git clone https://github.com/axios/axios
+  Anything else (npm run, pip list) runs straight through. Without --block, problems are
+  printed and the install still runs.
 
 Inputs
   axios, npm:axios                 npm package
@@ -64,7 +76,7 @@ const version = (): string => {
 };
 
 async function main(argv: string[]): Promise<number> {
-  // our flags go before the command so anything after `npm` goes to npm untouched
+  // our flags go before the command, so everything after `pip` (or npm, cargo...) reaches it untouched
   const cmdAt = argv.findIndex((a) => !a.startsWith('-'));
   const globals = cmdAt === -1 ? argv : argv.slice(0, cmdAt);
   const [cmd, ...rest] = cmdAt === -1 ? [] : argv.slice(cmdAt);
@@ -78,16 +90,15 @@ async function main(argv: string[]): Promise<number> {
     case 'check':
     case 'scan':
       return check(cmd, rest, { json: has('--json'), details: has('-d', '--details'), quiet: has('-q', '--quiet'), cache });
-    case 'npm': {
-      const mode: Mode = has('--block') || process.env.TRUEORIGIN_MODE === 'block' ? 'block' : 'warn';
-      return guardNpm(createTrueOrigin({ cache }), rest, mode);
-    }
     case 'hook':
       if (rest[0] !== 'claude-code') break;
       return hook({ strict: rest.includes('--strict') || process.env.TRUEORIGIN_HOOK_STRICT === '1', cache });
     case 'mcp':
       await serveStdio(new McpServer(createTrueOrigin({ cache }), version()));
       return 0;
+    default:
+      if (!INSTALLERS.has(toolName(cmd))) break;
+      return guardInstall(createTrueOrigin({ cache }), [cmd, ...rest], has('--block') || process.env.TRUEORIGIN_MODE === 'block' ? 'block' : 'warn');
   }
   process.stderr.write(`Unknown command: ${[cmd, ...rest.slice(0, 1)].join(' ')}\n\n${HELP}\n`);
   return 1;

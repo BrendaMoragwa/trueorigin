@@ -20,12 +20,21 @@ const PREFIXES = new Set(['sudo', 'command', 'exec', 'time', 'nohup', 'env']);
 const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const PYTHONS = new Set(['python', 'python3', 'py']);
 
+/** what `trueorigin <tool> ...` can wrap: everything below except install-package, a powershell cmdlet */
+export const INSTALLERS = new Set(['npm', 'pnpm', 'yarn', 'bun', 'npx', 'bunx', 'pnpx', 'pip', 'pip3', 'pipx', 'uv', 'poetry', 'pdm', 'cargo', 'dotnet', 'nuget', 'git', 'gh', ...PYTHONS]);
+
 export function installTargets(line: string, dialect: Dialect = 'bash'): InstallTargets {
+  return merge(splitCommands(line, dialect).map(stripPrefixes));
+}
+
+/** same, for one command that's already split into words */
+export const commandTargets = (argv: readonly string[]): InstallTargets => merge([stripPrefixes(argv)]);
+
+function merge(commands: string[][]): InstallTargets {
   const inputs = new Set<string>();
   const requirementFiles: string[] = [];
   let readsPackageJson = false;
-  for (const raw of splitCommands(line, dialect)) {
-    const argv = stripPrefixes(raw);
+  for (const argv of commands) {
     const found = targetsOf(argv, requirementFiles);
     if (found === 'package.json') readsPackageJson = true;
     else for (const i of found) inputs.add(i);
@@ -100,10 +109,12 @@ function stripPrefixes(argv: readonly string[]): string[] {
   let i = 0;
   while (i < argv.length && (PREFIXES.has(argv[i]!) || ENV_ASSIGN.test(argv[i]!))) i++;
   const rest = argv.slice(i);
-  // /usr/bin/npm, npm.cmd, pip3.exe -> npm, npm, pip3
-  if (rest[0]) rest[0] = rest[0].split(/[\\/]/).pop()!.replace(/\.(?:cmd|exe|bat)$/i, '').toLowerCase();
+  if (rest[0]) rest[0] = toolName(rest[0]);
   return rest;
 }
+
+/** /usr/bin/npm, npm.cmd, pip3.exe -> npm, npm, pip3 */
+export const toolName = (argv0: string): string => argv0.split(/[\\/]/).pop()!.replace(/\.(?:cmd|exe|bat)$/i, '').toLowerCase();
 
 function targetsOf(argv: string[], reqs: string[]): string[] | 'package.json' {
   const [tool, sub, ...rest] = argv;

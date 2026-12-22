@@ -4,13 +4,11 @@
 // we never answer "allow": that would skip the user's permission prompt. a clean command gets no
 // output at all, so the normal permission flow applies. we only ever deny, or add a note for Claude.
 
-import { resolve } from 'node:path';
 import type { TrueOrigin } from '../core/engine.js';
 import { displayPurl } from '../core/purl.js';
-import { parseSubject } from '../core/subject.js';
 import type { Verdict } from '../core/types.js';
 import { installTargets, type Dialect } from './commands.js';
-import { packageJsonInputs, requirementsInputs } from './manifests.js';
+import { installInputs } from './manifests.js';
 
 export interface HookInput {
   hook_event_name?: string;
@@ -38,16 +36,7 @@ export async function claudeCodeHook(engine: () => TrueOrigin, input: HookInput,
   const dialect = SHELL_TOOLS[input.tool_name ?? ''];
   if (input.hook_event_name !== 'PreToolUse' || !dialect || typeof input.tool_input?.command !== 'string') return undefined;
 
-  const targets = installTargets(input.tool_input.command, dialect);
-  const cwd = input.cwd;
-  const found = [
-    ...targets.inputs,
-    ...(targets.readsPackageJson && cwd ? await packageJsonInputs(cwd) : []),
-    // includes inside the file are only followed within the project (see requirementsInputs)
-    ...(cwd ? (await Promise.all(targets.requirementFiles.map((f) => requirementsInputs(resolve(cwd, f), cwd)))).flat() : []),
-  ];
-  // skip anything that isn't a package name (leftover shell tokens), never block on those
-  const inputs = [...new Set(found)].filter(isSubject);
+  const inputs = await installInputs(installTargets(input.tool_input.command, dialect), input.cwd);
   if (!inputs.length) return undefined;
 
   const results = await engine().verifyMany(inputs, CONCURRENCY);
@@ -75,15 +64,6 @@ export async function claudeCodeHook(engine: () => TrueOrigin, input: HookInput,
   }
   if (notes.length) return decision({ additionalContext: ['trueorigin notes:', ...notes.map((n) => `- ${n}`)].join('\n') });
   return undefined;
-}
-
-function isSubject(input: string): boolean {
-  try {
-    parseSubject(input);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function describe(v: Verdict): string {

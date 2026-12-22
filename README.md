@@ -55,8 +55,13 @@ trueorigin scan
 trueorigin scan ../other-app services/api/requirements.txt
 trueorigin scan --lockfile        # also every package the lockfiles pull in, at the exact version
 
-# check, then hand off to npm
+# put trueorigin in front of an install: it checks first, then runs the command as normal
 trueorigin npm install axios
+trueorigin pip install requests flask
+trueorigin pip install -r requirements.txt
+trueorigin cargo add serde
+trueorigin dotnet add package Newtonsoft.Json
+trueorigin git clone https://github.com/axios/axios
 trueorigin --block npm install      # checks everything in package.json, stops on bad results
 ```
 
@@ -81,6 +86,18 @@ OFFICIAL  9 dependencies
 ```
 
 It reads package.json, requirements*.txt, pyproject.toml, Cargo.toml, `*.csproj`, packages.config, Directory.Packages.props, pom.xml, build.gradle(.kts) and gradle/libs.versions.toml, and nothing else. With `--lockfile` it also reads package-lock.json, yarn.lock, pnpm-lock.yaml, bun.lock, Cargo.lock, poetry.lock, uv.lock, Pipfile.lock, packages.lock.json and gradle.lockfile. Those list every transitive package, so a big app can mean a thousand checks: ripgrep's 54 crates take about 3 seconds, a 77-package poetry.lock about 4. Packages from private registries, local paths and workspaces are skipped.
+
+The install wrapper knows npm, pnpm, yarn, bun, npx, pip, `python -m pip`, uv, poetry, pdm, pipx, cargo, dotnet, nuget, git and gh. It checks the packages the command names (or the package.json / `-r` files it would read), and anything that installs nothing, like `npm run build` or `pip list`, runs straight through. Without `--block` it prints the problems and the install still runs; with it, nothing runs if any package isn't official or doesn't exist:
+
+```
+$ trueorigin --block pip install reqeusts
+trueorigin: checked 1 source
+DOESN'T EXIST  pypi:reqeusts
+  Package was taken down by PyPI. Did you mean "requests"?
+  Official source: pypi:requests
+trueorigin: 0 ok, 0 warning(s), 1 blocked
+Stopped before running pip. Run `trueorigin check <name>` for details, or retry without --block.
+```
 
 Set `GITHUB_TOKEN` if you check a lot of GitHub repos, since the unauthenticated API limit is 60 requests/hour. `TRUEORIGIN_MODE=block` makes `--block` the default.
 

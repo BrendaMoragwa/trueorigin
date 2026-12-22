@@ -19,14 +19,14 @@ src/
     github.ts      GitHubAdapter: identify the repo, then check what its name imitates
     depsdev.ts, ecosystems.ts, popular.ts, http.ts, cache.ts
   integrations/
-    commands.ts    what a shell command would install or clone (npm, pip, cargo, git, ...)
+    commands.ts    what a shell command would install or clone (npm, pip, cargo, git, ...), for the hook and the install wrapper
     manifests.ts   dependency files for `scan` and the hook: package.json, requirements, pyproject, Cargo.toml, .csproj, pom.xml, gradle
     lockfiles.ts   npm, yarn, pnpm, bun, Cargo, poetry, uv, Pipfile, NuGet and gradle lockfiles
     toml.ts        just enough toml for those files
     project-scan.ts  the scan itself (collect, check, sort worst first), shared by the cli and mcp
     claude-hook.ts Claude Code PreToolUse hook
     mcp.ts         MCP server over stdio, no sdk
-  cli/        `check`, `scan`, the npm install guard, `hook` and `mcp` entry points
+  cli/        `check`, `scan`, the install wrapper (`trueorigin pip install ...`), `hook` and `mcp` entry points
   index.ts    wires adapters into the engine
 ```
 

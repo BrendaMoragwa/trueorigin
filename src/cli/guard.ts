@@ -1,11 +1,11 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, extname, join } from 'node:path';
 import type { TrueOrigin } from '../core/engine.js';
 import { actionFor, type Mode } from '../core/policy.js';
+import { commandTargets, toolName } from '../integrations/commands.js';
+import { installInputs } from '../integrations/manifests.js';
 import { c, formatVerdict } from './format.js';
-import { packageJsonInputs } from '../integrations/manifests.js';
-import { CLEAN_INSTALL_COMMANDS, INSTALL_COMMANDS, installSpecs, specToInput } from '../integrations/npm-args.js';
 
 const CONCURRENCY = 6;
 
@@ -17,23 +17,19 @@ export interface InstallReview {
   lines: string[];
 }
 
-/** `trueorigin npm <args>`: check what would be installed, then run npm as normal */
-export async function guardNpm(engine: TrueOrigin, args: string[], mode: Mode): Promise<number> {
-  const review = await reviewInstall(engine, args, mode);
+/** `trueorigin pip install requests` & co: check what would be installed, then run the command as normal */
+export async function guardInstall(engine: TrueOrigin, argv: string[], mode: Mode): Promise<number> {
+  const review = await reviewInstall(engine, argv, mode);
   if (review) {
     process.stderr.write(`${review.lines.join('\n')}\n`);
     if (review.blocked) return 1;
   }
-  return runNpm(args);
+  return run(argv);
 }
 
-/** undefined when the npm command doesn't install anything (run, test, ...) */
-export async function reviewInstall(engine: TrueOrigin, args: readonly string[], mode: Mode, cwd = process.cwd()): Promise<InstallReview | undefined> {
-  const cmd = args[0] ?? '';
-  const clean = CLEAN_INSTALL_COMMANDS.has(cmd);
-  if (!clean && !INSTALL_COMMANDS.has(cmd)) return undefined;
-  const specs = clean ? [] : installSpecs(args.slice(1));
-  const inputs = specs.length ? unique(specs.map(specToInput)) : await packageJsonInputs(cwd);
+/** undefined when the command doesn't install anything (npm run, pip list, ...) */
+export async function reviewInstall(engine: TrueOrigin, argv: readonly string[], mode: Mode, cwd = process.cwd()): Promise<InstallReview | undefined> {
+  const inputs = await installInputs(commandTargets(argv), cwd);
   if (!inputs.length) return undefined;
 
   const results = await engine.verifyMany(inputs, CONCURRENCY);
@@ -54,27 +50,58 @@ export async function reviewInstall(engine: TrueOrigin, args: readonly string[],
   }
 
   lines.push(c.dim(`trueorigin: ${results.length - blocked - flagged} ok, ${flagged} warning(s), ${blocked} blocked`));
-  if (blocked) lines.push(c.red('Install stopped. Run `trueorigin check <name>` for details, or retry without --block.'));
+  if (blocked) lines.push(c.red(`Stopped before running ${argv[0]}. Run \`trueorigin check <name>\` for details, or retry without --block.`));
   return { checked: inputs.length, blocked, flagged, lines };
 }
 
-function unique(xs: (string | undefined)[]): string[] {
-  return [...new Set(xs.filter((x): x is string => !!x))];
-}
-
-// on windows, run npm-cli.js through node directly when we can find it.
-// shell: true would let cmd.exe re-parse the args.
-function runNpm(args: string[]): Promise<number> {
-  const npmCli = process.platform === 'win32' ? join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js') : undefined;
-  const child =
-    npmCli && existsSync(npmCli)
-      ? spawn(process.execPath, [npmCli, ...args], { stdio: 'inherit' })
-      : spawn('npm', args, { stdio: 'inherit', shell: process.platform === 'win32' });
+function run(argv: readonly string[]): Promise<number> {
+  const [tool = '', ...args] = argv;
   return new Promise((resolve) => {
-    child.on('error', (e) => {
-      process.stderr.write(`Failed to start npm: ${e.message}\n`);
+    const fail = (e: Error) => {
+      process.stderr.write(`Could not run ${tool}: ${e.message}\n`);
       resolve(1);
-    });
+    };
+    let child: ChildProcess;
+    try {
+      child = start(tool, args);
+    } catch (e) {
+      return fail(e as Error);
+    }
+    child.on('error', fail);
     child.on('exit', (code) => resolve(code ?? 1));
   });
+}
+
+const NPM_CLI = join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+
+// .cmd shims (pnpm, yarn) only run through cmd.exe, and shell: true passes args unquoted:
+// `pnpm add lodash@>=4` would write to a file called =4. so quote them, and skip cmd for the rest.
+function start(tool: string, args: readonly string[]): ChildProcess {
+  if (process.platform !== 'win32') return spawn(tool, args, { stdio: 'inherit' });
+  if (toolName(tool) === 'npm' && existsSync(NPM_CLI)) return spawn(process.execPath, [NPM_CLI, ...args], { stdio: 'inherit' });
+  const bin = which(tool);
+  if (!bin) throw new Error('not found on PATH');
+  if (!/\.(?:cmd|bat)$/i.test(bin)) return spawn(bin, args, { stdio: 'inherit' });
+  return spawn([bin, ...args].map(cmdQuote).join(' '), { stdio: 'inherit', shell: true });
+}
+
+// cmd.exe's own lookup, minus the current folder: a cloned repo could ship its own pip.cmd
+function which(tool: string): string | undefined {
+  if (/[\\/]/.test(tool)) return existsSync(tool) ? tool : undefined;
+  const runnable = (ext: string) => /^\.(?:com|exe|bat|cmd)$/i.test(ext);
+  const exts = runnable(extname(tool)) ? [''] : (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(runnable);
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+    for (const ext of dir ? exts : []) {
+      const path = join(dir.replace(/^"|"$/g, ''), tool + ext);
+      if (existsSync(path)) return path;
+    }
+  }
+  return undefined;
+}
+
+// inside quotes cmd leaves & | < > ^ alone. " and % can't be made safe there, so refuse them.
+export function cmdQuote(arg: string): string {
+  if (/["%\r\n]/.test(arg)) throw new Error(`${JSON.stringify(arg)} can't be passed through cmd.exe safely, run it without trueorigin`);
+  if (/^[\w.@/\\:=+,~-]+$/.test(arg)) return arg;
+  return `"${arg.replace(/(\\+)$/, '$1$1')}"`; // a trailing \ would escape the closing quote
 }
