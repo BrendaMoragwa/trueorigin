@@ -2,12 +2,14 @@ import { FileCache, MemoryCache, type Cache } from './adapters/cache.js';
 import { DepsDev } from './adapters/depsdev.js';
 import { Ecosystems } from './adapters/ecosystems.js';
 import { GitHubAdapter, GitHubApi } from './adapters/github.js';
+import { MavenSource } from './adapters/maven.js';
 import { FetchHttpClient } from './adapters/http.js';
 import { NpmRegistry, NpmStats } from './adapters/npm.js';
+import { NuGetApi, NuGetSource, NuGetStats } from './adapters/nuget.js';
 import { PackageAdapter } from './adapters/package.js';
 import { PopularLists } from './adapters/popular.js';
 import { CargoSource, ComposerSource, GemSource, NpmSource, PypiSource } from './adapters/registries.js';
-import { TopListStats } from './adapters/stats.js';
+import { NO_STATS, TopListStats } from './adapters/stats.js';
 import { TrueOrigin } from './core/engine.js';
 import type { HttpClient } from './core/types.js';
 
@@ -38,11 +40,16 @@ export function createTrueOrigin(opts: CreateOptions = {}): TrueOrigin {
   const npm = new NpmSource(npmRegistry, deps);
   const pypi = new PypiSource(http);
   const cargo = new CargoSource(http);
+  const nugetApi = new NuGetApi(http);
+  const nuget = new NuGetSource(nugetApi);
+  const maven = new MavenSource(http, deps);
 
   return new TrueOrigin([
-    new PackageAdapter('npm', npm, new NpmStats(npmRegistry), gh, deps),
+    new PackageAdapter('npm', npm, new NpmStats(npmRegistry, popular), gh, deps),
     new PackageAdapter('pypi', pypi, new TopListStats('pypi', popular, eco), gh, deps),
     new PackageAdapter('cargo', cargo, new TopListStats('cargo', popular, eco), gh, deps),
-    new GitHubAdapter(gh, npmRegistry, deps, [npm, pypi, cargo, new GemSource(http), new ComposerSource(http)]),
+    new PackageAdapter('nuget', nuget, new NuGetStats(nugetApi), gh, deps),
+    new PackageAdapter('maven', maven, NO_STATS, gh, deps),
+    new GitHubAdapter(gh, npmRegistry, deps, [npm, pypi, cargo, nuget, maven, new GemSource(http), new ComposerSource(http)]),
   ]);
 }

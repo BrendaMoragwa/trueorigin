@@ -1,7 +1,7 @@
-/** registries we know. packages can be checked on npm, pypi and cargo; repo checks use all five */
-export type RegistryId = 'npm' | 'pypi' | 'cargo' | 'gem' | 'composer';
+/** registries we know. packages can be checked on all but gem and composer; repo checks use all of them */
+export type RegistryId = PackageEcosystem | 'gem' | 'composer';
 
-export type PackageEcosystem = 'npm' | 'pypi' | 'cargo';
+export type PackageEcosystem = 'npm' | 'pypi' | 'cargo' | 'nuget' | 'maven';
 export type Ecosystem = PackageEcosystem | 'github';
 
 export interface Subject {
@@ -61,20 +61,22 @@ export interface Verdict extends Decision {
 /** registries report downloads over different windows, so keep the window with the number */
 export interface Downloads {
   count: number;
-  period: 'week' | 'month' | 'quarter';
+  /** total = all time (nuget only reports that) */
+  period: 'week' | 'month' | 'quarter' | 'total';
 }
 
 export interface Lookalike {
   name: string;
   downloads: Downloads;
-  /** set when it was flagged for being new rather than for the download gap (downloads can be botted, age can't) */
+  /** set when flagged for being new, not for the download gap (downloads can be botted, age can't) */
   subjectAgeDays?: number;
 }
 
 export type Backlink =
-  | { status: 'match' }
-  /** confirmed = the other package also lists this repo */
-  | { status: 'mismatch'; claimedName: string; confirmed: boolean }
+  /** file = the one that named it, when it isn't the registry's usual manifest */
+  | { status: 'match'; file?: string }
+  /** confirmed = the other package also lists this repo. sameOwner is only looked up when it does */
+  | { status: 'mismatch'; claimedName: string; confirmed: boolean; sameOwner?: boolean }
   | { status: 'inconclusive'; reason: string }
   | { status: 'none' };
 
@@ -100,10 +102,14 @@ export interface PackageFacts {
   provenance: Provenance[];
   /** registry lists an attestation, but deps.dev hasn't verified it (yet) */
   provenanceClaimed?: boolean;
+  /** the signed build names another repo, and github couldn't say whether it's the declared one renamed */
+  provenanceUnresolved?: boolean;
   backlink: Backlink;
   lookalike?: Lookalike;
   /** npm's "0.0.1-security" placeholder for removed malware */
   securityHolder?: boolean;
+  /** published under a name prefix the registry verified for its owner (nuget prefix reservation) */
+  ownerVerified?: boolean;
   /** npm is still processing a new upload, only a placeholder is visible */
   staging?: boolean;
   /** exact version that was asked for but doesn't exist (agents invent versions too) */

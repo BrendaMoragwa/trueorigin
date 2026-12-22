@@ -3,7 +3,8 @@ import { typoCandidates } from '../core/similarity.js';
 import type { HttpClient, RepoFacts, RepoIdentity, RepoRef, SourceAdapter, Subject } from '../core/types.js';
 import type { DepsDev } from './depsdev.js';
 import { getJson, HttpError } from './http.js';
-import { BULK_LIMIT, declaredRepo, LOOKALIKE_MIN_WEEKLY, mostPopular, type NpmRegistry } from './npm.js';
+import { BULK_LIMIT, declaredRepo, type NpmRegistry } from './npm.js';
+import { LOOKALIKE_MIN_WEEKLY, mostPopular } from './stats.js';
 import type { Registry } from './registries.js';
 import { softly } from './soft.js';
 
@@ -193,7 +194,7 @@ export class GitHubAdapter implements SourceAdapter<RepoFacts> {
     return !lang || r.languages.includes(lang);
   }
 
-  // the repo says "I'm package N" in package.json / pyproject.toml / Cargo.toml / composer.json.
+  // the repo says "I'm package N" in package.json / pyproject.toml / Cargo.toml / pom.xml / ...
   // raw fetches are free (no api quota), so all manifests are read regardless of language:
   // impersonators copy manifests into repos of any shape.
   private async claims(repo: RepoRef): Promise<RepoIdentity[]> {
@@ -201,7 +202,7 @@ export class GitHubAdapter implements SourceAdapter<RepoFacts> {
       this.registries.map(async (r) => {
         if (!r.manifest) return undefined;
         const text = await this.gh.rawText(repo, r.manifest);
-        const name = text && r.claimedName(text);
+        const name = text && r.claimedName(text, r.manifest);
         return name ? this.judge(r, name, repo, r.manifest, true) : undefined;
       }),
     );
@@ -213,9 +214,9 @@ export class GitHubAdapter implements SourceAdapter<RepoFacts> {
   private async guesses(repo: RepoRef, claims: readonly RepoIdentity[], pick: (r: Registry) => boolean): Promise<RepoIdentity[]> {
     const found = await Promise.all(
       this.registries
-        .filter(pick)
+        .filter((r) => r.guess && pick(r))
         .map((r) => {
-          const name = r.guess(repo);
+          const name = r.guess!(repo);
           if (claims.some((c) => c.registry === r.id && r.same(c.name, name))) return undefined;
           return this.judge(r, name, repo, 'repo name', false);
         }),

@@ -1,9 +1,9 @@
 import { isQuiet } from '../core/popularity.js';
 import { sameRepo } from '../core/repo.js';
-import type { Backlink, Lookalike, PackageEcosystem, PackageFacts, RepoRef, SourceAdapter, Subject } from '../core/types.js';
+import type { Backlink, Lookalike, PackageEcosystem, PackageFacts, Provenance, RepoRef, SourceAdapter, Subject } from '../core/types.js';
 import type { DepsDev } from './depsdev.js';
 import type { GitHubApi } from './github.js';
-import type { Registry } from './registries.js';
+import type { Registry, RegistryPackage } from './registries.js';
 import { softly } from './soft.js';
 import type { PackageStats, StatsSource } from './stats.js';
 
@@ -34,7 +34,7 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
     const base = {
       kind: 'package' as const,
       registry: this.ecosystem,
-      manifest: this.registry.manifest ?? 'manifest',
+      manifest: this.registry.manifest ?? 'project file',
       provenance: [],
       backlink: NONE,
       errors,
@@ -55,7 +55,7 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
     const [st, provenance, backlink] = await Promise.all([
       soft(this.stats.stats(pkg.name, pkg.downloads), 'download stats', STATS_FAILED),
       system && pkg.version ? soft(this.deps.provenance(system, pkg.name, pkg.version), 'provenance lookup', []) : [],
-      repo && !pkg.securityHolder ? soft(this.backlink(pkg.name, repo), 'source repo lookup', inconclusive('Could not read the source repo')) : NONE,
+      repo && !pkg.securityHolder ? soft(this.backlink(pkg, repo), 'source repo lookup', inconclusive('Could not read the source repo')) : NONE,
     ]);
     // one age lookup, shared by the near-giant rule and the brand-new rule. null = it failed.
     let age: Promise<Date | undefined | null> | undefined;
@@ -65,7 +65,7 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
     const lookalikeUnchecked = st === STATS_FAILED || neighbour.unchecked;
     // popular packages skip this, so most dependency lists cost nothing extra
     const quiet = st !== STATS_FAILED && isQuiet(st.downloads) && !pkg.securityHolder && !pkg.versionMissing && !pkg.staging;
-    const first = quiet ? await firstRelease() : undefined;
+    const [first, signed] = await Promise.all([quiet ? firstRelease() : undefined, repo ? this.followRenames(repo, provenance, soft) : provenance]);
 
     return {
       ...base,
@@ -76,7 +76,8 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
       ...(st.downloads && { downloads: st.downloads }),
       ...(repo && { declaredRepo: repo }),
       ...(!repo && pkg.rawRepo && { declaredRepoRaw: pkg.rawRepo }),
-      provenance,
+      provenance: signed ?? provenance,
+      ...(signed === null && { provenanceUnresolved: true }),
       ...(pkg.attested && { provenanceClaimed: true }),
       backlink,
       ...(neighbour.lookalike && { lookalike: neighbour.lookalike }),
@@ -84,8 +85,26 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
       ...(first && { firstPublished: first.toISOString(), ageDays: daysSince(first) }),
       ...(first === null && { ageUnchecked: true }),
       ...(pkg.securityHolder && { securityHolder: true }),
+      ...(pkg.ownerVerified && { ownerVerified: true }),
       ...(pkg.staging && { staging: true }),
     };
+  }
+
+  // a renamed or transferred repo keeps redirecting: dulwich/dulwich is jelmer/dulwich. when the signed
+  // build names another repo, ask github where both point now (rare, so the api quota is fine).
+  // null = github couldn't be asked, so the disagreement can't be called either way.
+  private async followRenames(declared: RepoRef, provenance: Provenance[], soft: ReturnType<typeof softly>): Promise<Provenance[] | null> {
+    const others = provenance.filter((p) => p.verified && p.repo && !sameRepo(p.repo, declared) && p.repo.owner !== declared.owner);
+    if (!others.length) return provenance;
+    const canon = (r: RepoRef) => this.gh.canonical(r).then((c) => c ?? r);
+    const resolved = await soft(Promise.all([canon(declared), ...others.map((p) => canon(p.repo!))]), 'repo rename lookup', null);
+    if (!resolved) return null;
+    const [home, ...moved] = resolved;
+    // the build's repo is the declared one under its current name: record it under the declared name
+    return provenance.map((p) => {
+      const i = others.indexOf(p);
+      return i >= 0 && sameRepo(moved[i], home) ? { ...p, repo: declared } : p;
+    });
   }
 
   // downloads can be botted past the 100x rule, age can't, so a near giant comes down to age.
@@ -100,27 +119,35 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
   }
 
   // the publisher can put any repo in its metadata, but only the repo owner controls what's in the repo
-  private async backlink(name: string, repo: RepoRef): Promise<Backlink> {
+  private async backlink(pkg: RegistryPackage, repo: RepoRef): Promise<Backlink> {
+    const { name } = pkg;
     const file = this.registry.manifest;
-    if (!file) return NONE;
-    const paths = this.registry.nestedManifest && !repo.path ? [file, `${name}/${file}`] : [file];
+    const paths = this.registry.manifestPaths?.(name) ?? (!file ? [] : this.registry.nestedManifest && !repo.path ? [file, `${name}/${file}`] : [file]);
+    if (!paths.length) return NONE;
+    const label = file ?? 'project file';
 
-    let read = false;
-    let claimed: string | undefined;
-    for (const path of paths) {
-      const text = await this.gh.rawText(repo, path);
-      if (text === undefined) continue;
-      read = true;
-      claimed = this.registry.claimedName(text);
-      if (claimed) break;
-    }
-    if (!read) return inconclusive(`No ${file} at the ${repo.path ? 'declared directory' : 'repo root'}`);
-    if (!claimed) return inconclusive(`Source ${file} has no package name (often a monorepo root)`);
-    if (this.registry.same(claimed, name)) return { status: 'match' };
+    // any candidate naming this package wins: a monorepo's root names one package, its subfolders
+    // the others. the first path settles most packages, so the rest are only read (together) if it doesn't.
+    const read = (p: string) => this.gh.rawText(repo, p).then((t) => (t === undefined ? undefined : { path: p, name: this.registry.claimedName(t, p) }));
+    const head = await read(paths[0]!);
+    const claims = head?.name && this.registry.same(head.name, name) ? [head] : [head, ...(await Promise.all(paths.slice(1).map(read)))];
+    const mine = claims.find((c) => c?.name && this.registry.same(c.name, name));
+    if (mine) return mine.path === file ? { status: 'match' } : { status: 'match', file: mine.path };
+    if (!claims.some(Boolean)) return inconclusive(`No ${label} at the ${repo.path ? 'declared directory' : 'repo root'}`);
+    const claimed = claims.find((c) => c?.name)?.name;
+    if (!claimed) return inconclusive(`Source ${label} has no package name (often a monorepo root)`);
 
-    // if the registry agrees the repo belongs to that other package, this one is borrowing its identity
+    // the registry agreeing the repo belongs to that other package makes this one either a sibling
+    // from the same monorepo or a borrower. who can publish each tells them apart.
     const other = await this.registry.lookup(claimed);
-    return { status: 'mismatch', claimedName: claimed, confirmed: !!other?.repos.some((r) => sameRepo(r, repo)) };
+    if (!other?.repos.some((r) => sameRepo(r, repo))) return { status: 'mismatch', claimedName: claimed, confirmed: false };
+    const [a, b] = await Promise.all([this.ownersOf(pkg), this.ownersOf(other)]);
+    const sameOwner = a?.length && b?.length ? a.some((o) => b.includes(o)) : undefined;
+    return sameOwner === undefined ? { status: 'mismatch', claimedName: claimed, confirmed: true } : { status: 'mismatch', claimedName: claimed, confirmed: true, sameOwner };
+  }
+
+  private async ownersOf(p: RegistryPackage): Promise<string[] | undefined> {
+    return p.owners ?? (await this.registry.owners?.(p.name));
   }
 }
 

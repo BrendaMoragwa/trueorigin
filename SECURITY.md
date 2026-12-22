@@ -31,8 +31,10 @@ Things trueorigin doesn't catch yet, so you know what you're relying on:
 - **Repojacking, partly.** Repo checks flag a repo that's younger than the latest release pointing to it. Package checks don't (it would cost a GitHub API call per package), and a takeover that happens within 30 days of a release isn't caught.
 - **Patient slopsquats.** A made-up name registered more than 30 days ago that has picked up 1,000+ weekly downloads is judged like any other package.
 - **Patient typosquats.** Downloads can be botted, so a typosquat that inflates its downloads *and* survives more than 180 days without being reported could pass. Star counts can be bought too, which is why stars alone never give a strong answer.
-- **Scoped npm names** (`@scope/name`) get no typo check yet.
+- **Scoped npm names** are only compared against popular scopes, so a look-alike of a small scope isn't caught.
 - **Shell parsing is best effort.** Anything the hook can't read (aliases, `$(...)`, scripts that install things) passes through untouched rather than being blocked.
 - **The hook fails open** by default: if trueorigin can't check (offline, rate limited), the command runs, with a note to Claude. Set `TRUEORIGIN_HOOK_STRICT=1` to block instead.
 - **The local cache is trusted.** Anyone who can write to your cache folder can change results, but they could also change trueorigin itself.
-- **The data sources are trusted:** npm, PyPI, crates.io, RubyGems, Packagist, GitHub, deps.dev and ecosyste.ms.
+- **The data sources are trusted:** npm, PyPI, crates.io, NuGet, Maven Central, RubyGems, Packagist, GitHub, deps.dev and ecosyste.ms, plus two lists of popular packages ([top-pypi-packages](https://github.com/hugovk/top-pypi-packages), [npm-high-impact](https://github.com/wooorm/npm-high-impact)) used for typo checks.
+- **No typo check for Maven.** Maven Central publishes no download numbers to compare against. Central does verify who owns each group ID, which limits how close a fake can get.
+- **Owner overlap decides monorepo siblings.** A package in another package's repo counts as official when the two share an owner. An attacker would have to be added as an owner of the real package first, at which point they can publish to it directly anyway.

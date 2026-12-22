@@ -139,6 +139,12 @@ function targetsOf(argv: string[], reqs: string[]): string[] | 'package.json' {
       return sub === 'add' ? pipSpecs(rest, []) : [];
     case 'cargo':
       return sub === 'add' || sub === 'install' ? cargoSpecs(rest) : [];
+    case 'dotnet':
+      return sub === 'add' ? dotnetAdd(rest) : [];
+    case 'nuget':
+      return sub === 'install' ? nugetInstall(rest) : [];
+    case 'install-package': // visual studio's package manager console
+      return nugetInstall(argv.slice(1));
     case 'git':
       return sub === 'clone' ? cloneTarget(rest) : [];
     case 'gh':
@@ -229,6 +235,27 @@ function cargoSpecs(args: readonly string[]): string[] {
     out.push(exact && /^\d+\.\d+\.\d+$/.test(exact) ? `cargo:${name}@${exact}` : `cargo:${name}`);
   }
   return out;
+}
+
+const NUGET_ID = /^\w[\w.-]{0,99}$/;
+const nugetInput = (id: string | undefined, version: string | undefined) =>
+  id && NUGET_ID.test(id) ? (version && /^\w[\w.-]*$/.test(version) ? `nuget:${id}@${version}` : `nuget:${id}`) : undefined;
+const valueOf = (args: readonly string[], ...flags: string[]) => {
+  const i = args.findIndex((a) => flags.includes(a.toLowerCase()));
+  return i >= 0 ? args[i + 1] : undefined;
+};
+
+// dotnet add [<project>] package <id> [-v|--version <version>]
+function dotnetAdd(args: readonly string[]): string[] {
+  const at = args.indexOf('package');
+  const input = at >= 0 ? nugetInput(args[at + 1], valueOf(args, '-v', '--version')) : undefined;
+  return input ? [input] : [];
+}
+
+// nuget install <id> [-Version <version>], Install-Package <id> [-Version <version>]
+function nugetInstall(args: readonly string[]): string[] {
+  const input = nugetInput(args.find((a) => !a.startsWith('-')), valueOf(args, '-version'));
+  return input ? [input] : [];
 }
 
 const GIT_VALUE_FLAGS = new Set([

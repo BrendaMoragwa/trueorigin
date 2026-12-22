@@ -48,6 +48,9 @@
     "npm",
     "pypi",
     "crates",
+    "nuget",
+    "maven",
+    "lockfile",
     "github"
   ],
   "license": "Apache-2.0",

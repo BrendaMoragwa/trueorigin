@@ -14,12 +14,15 @@ src/
   adapters/
     package.ts     one PackageAdapter for every package registry
     registries.ts  Registry per registry (npm, pypi, cargo, gem, composer): lookups, manifest parsing
+    nuget.ts, maven.ts  the same for NuGet (plus NuGetStats: bulk search) and Maven Central
     stats.ts       StatsSource: downloads + typo neighbours (npm bulk api, or top lists)
     github.ts      GitHubAdapter: identify the repo, then check what its name imitates
     depsdev.ts, ecosystems.ts, popular.ts, http.ts, cache.ts
   integrations/
     commands.ts    what a shell command would install or clone (npm, pip, cargo, git, ...)
-    manifests.ts   dependency files for `scan` and the hook: package.json, requirements, pyproject, Cargo.toml
+    manifests.ts   dependency files for `scan` and the hook: package.json, requirements, pyproject, Cargo.toml, .csproj, pom.xml, gradle
+    lockfiles.ts   npm, yarn, pnpm, bun, Cargo, poetry, uv, Pipfile, NuGet and gradle lockfiles
+    toml.ts        just enough toml for those files
     project-scan.ts  the scan itself (collect, check, sort worst first), shared by the cli and mcp
     claude-hook.ts Claude Code PreToolUse hook
     mcp.ts         MCP server over stdio, no sdk
@@ -51,6 +54,11 @@ Who controls each signal:
 So if package P points at repo R, R says it's package N, and npm N also points at R, then P is borrowing N's identity, and that gives `IMPERSONATION`. Typosquats are usually fully self-consistent (their own repo and name), so the look-alike check runs before any positive verdict.
 
 Popularity alone can get a package to `LIKELY_OFFICIAL`, but never `VERIFIED_OFFICIAL`.
+
+Two things look like borrowing an identity and aren't:
+
+- **Monorepo siblings.** `regex-syntax` declares the `regex` repo, whose root Cargo.toml names `regex`, and crates.io agrees the repo is regex's. Every candidate manifest path is read (`regex-syntax/Cargo.toml` names it), and when none names the package, the owners of both packages are compared: shared owners is a sibling, different owners is `IMPERSONATION`. Owner lists come with the npm, PyPI and NuGet responses; crates.io costs one request, only in this case.
+- **Renamed repos.** dulwich declares `dulwich/dulwich` and signs builds from `jelmer/dulwich`; GitHub redirects one to the other. When the signed build names another repo, both names are resolved through the GitHub API before calling it a conflict. If that lookup fails the answer is `UNKNOWN`, not `SUSPICIOUS`.
 
 Two checks are about time rather than who points at whom:
 

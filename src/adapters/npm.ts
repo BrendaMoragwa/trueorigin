@@ -1,19 +1,14 @@
 import { parseRepoUrl } from '../core/repo.js';
-import { editDistance, typoCandidates } from '../core/similarity.js';
-import type { Downloads, HttpClient, Lookalike, RepoRef } from '../core/types.js';
+import { neighbours, typoCandidates } from '../core/similarity.js';
+import type { HttpClient, RepoRef } from '../core/types.js';
 import { getJson } from './http.js';
-import type { PackageStats, StatsSource } from './stats.js';
+import type { PopularLists } from './popular.js';
+import { rankNeighbours, type PackageStats, type StatsSource } from './stats.js';
 
 const REGISTRY = 'https://registry.npmjs.org';
 const DOWNLOADS = 'https://api.npmjs.org/downloads/point/last-week';
 export const BULK_LIMIT = 128; // max names per bulk downloads request
 
-// to count as a lookalike, the other package has to be popular and way bigger than ours
-export const LOOKALIKE_MIN_WEEKLY = 50_000;
-export const LOOKALIKE_RATIO = 100;
-// downloads can be botted to get under that ratio, so a package that's merely 10x smaller than its
-// neighbour is a "near giant" case: the package's age decides (see PackageAdapter)
-export const NEAR_GIANT_RATIO = 10;
 // the biggest npm packages do a few hundred million a week, so nothing is even 10x bigger than a
 // package past this. skips the typo lookup for the very top dependencies.
 const SKIP_LOOKALIKE_ABOVE = 100_000_000;
@@ -37,19 +32,6 @@ export function declaredRepo(m: NpmManifest): { ref?: RepoRef; raw?: string } {
   return ref ? { ref } : { raw: url };
 }
 
-/** most downloaded of `names` with at least `floor` weekly downloads (ties go to the closer name) */
-export function mostPopular(names: readonly string[], counts: ReadonlyMap<string, number | undefined>, floor: number, near: string): Lookalike | undefined {
-  let best: Lookalike | undefined;
-  for (const n of names) {
-    const d = counts.get(n);
-    if (d === undefined || d < floor) continue;
-    const top = best?.downloads.count ?? -1;
-    if (d > top || (d === top && editDistance(near, n) < editDistance(near, best!.name))) best = { name: n, downloads: week(d) };
-  }
-  return best;
-}
-
-const week = (count: number): Downloads => ({ count, period: 'week' });
 const encodeName = (name: string) => name.replace('/', '%2F');
 
 // the mcp server is long-lived, so the memo needs bounds: entries go stale, and it can't grow forever
@@ -68,6 +50,12 @@ export class NpmRegistry {
     const m = await getJson<NpmManifest>(this.http, `${REGISTRY}/${encodeName(name)}/${encodeURIComponent(tag)}`);
     if (m || tag === 'latest') return m;
     return getJson<NpmManifest>(this.http, `${REGISTRY}/${encodeName(name)}/latest`);
+  }
+
+  /** accounts with publish access, from the registry's own records. tiny (under 100 bytes) */
+  async collaborators(name: string): Promise<string[] | undefined> {
+    const j = await getJson<Record<string, unknown>>(this.http, `${REGISTRY}/-/package/${encodeName(name)}/collaborators`);
+    return j && Object.keys(j);
   }
 
   /** first publish date. needs the full packument (1.9MB for preact), see NpmSource.created */
@@ -126,28 +114,37 @@ export class NpmRegistry {
   }
 }
 
+// scoped names aren't in the bulk api, so each look-alike scope costs a request. a handful is plenty.
+const MAX_SCOPE_ALTS = 4;
+
 // npm has a bulk downloads api, so the subject and all its typo candidates go in one request
 export class NpmStats implements StatsSource {
-  constructor(private readonly npm: NpmRegistry) {}
+  constructor(
+    private readonly npm: NpmRegistry,
+    private readonly popular: PopularLists,
+  ) {}
 
   async prefetch(names: readonly string[]): Promise<void> {
     await this.npm.weeklyDownloads(names);
   }
 
   async stats(name: string): Promise<PackageStats> {
-    // TODO: typo candidates for scoped names (needs one request per name)
-    if (name.startsWith('@')) return withDownloads((await this.npm.weeklyDownloads([name])).get(name));
+    if (name.startsWith('@')) return this.scoped(name);
 
     const known = this.npm.known(name);
-    if (known !== undefined && known >= SKIP_LOOKALIKE_ABOVE) return withDownloads(known);
+    if (known !== undefined && known >= SKIP_LOOKALIKE_ABOVE) return { downloads: { count: known, period: 'week' } };
 
     const candidates = typoCandidates(name, BULK_LIMIT * 2 - 1);
-    const counts = await this.npm.weeklyDownloads([name, ...candidates]);
-    const weekly = counts.get(name) ?? 0;
-    const lookalike = mostPopular(candidates, counts, Math.max(LOOKALIKE_MIN_WEEKLY, LOOKALIKE_RATIO * weekly), name);
-    const nearGiant = lookalike ? undefined : mostPopular(candidates, counts, Math.max(LOOKALIKE_MIN_WEEKLY, NEAR_GIANT_RATIO * weekly), name);
-    return { ...withDownloads(counts.get(name)), ...(lookalike && { lookalike }), ...(nearGiant && { nearGiant }) };
+    return rankNeighbours(name, candidates, await this.npm.weeklyDownloads([name, ...candidates]));
+  }
+
+  // only a scope's owner can publish in it, so nobody else can ship @types/nodee. what they can
+  // do is grab a scope that looks like it: @angullar/core, @types-official/node.
+  private async scoped(name: string): Promise<PackageStats> {
+    const slash = name.indexOf('/');
+    const scope = name.slice(1, slash);
+    const popular = await this.popular.npmScopes();
+    const alts = popular.has(scope) ? [] : neighbours(scope, popular).slice(0, MAX_SCOPE_ALTS).map((s) => `@${s}${name.slice(slash)}`);
+    return rankNeighbours(name, alts, await this.npm.weeklyDownloads([name, ...alts]));
   }
 }
-
-const withDownloads = (weekly: number | undefined): PackageStats => (weekly === undefined ? {} : { downloads: week(weekly) });

@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import type { TrueOrigin } from '../core/engine.js';
 import { byRisk, isOfficial } from '../core/policy.js';
 import type { Verdict } from '../core/types.js';
-import { projectDependencies } from './manifests.js';
+import { projectDependencies, type ReadOptions } from './manifests.js';
 
-const CONCURRENCY = 6;
+// lockfiles run to a thousand packages, and most lookups are cache hits or tiny files
+const CONCURRENCY = 8;
 
 export interface Checked {
   input: string;
@@ -35,20 +36,21 @@ export interface ScanReport {
   failed: Failed[];
 }
 
-export interface ScanOptions {
+export interface ScanOptions extends ReadOptions {
   /** check at most this many (the rest still count in `found`) */
   limit?: number;
   /** called once the dependencies are known, before the slow part */
   onStart?: (files: readonly string[], count: number) => void;
+  onProgress?: (done: number, total: number) => void;
 }
 
 /** throws ManifestError when a path isn't a project folder or dependency file */
-export async function scanProjects(engine: TrueOrigin, paths: readonly string[], { limit = Infinity, onStart }: ScanOptions = {}): Promise<ScanReport> {
+export async function scanProjects(engine: TrueOrigin, paths: readonly string[], { limit = Infinity, onStart, onProgress, ...read }: ScanOptions = {}): Promise<ScanReport> {
   const targets = paths.length ? paths : ['.'];
   const files: string[] = [];
   const listedIn = new Map<string, string[]>();
   for (const target of targets) {
-    const found = await projectDependencies(target);
+    const found = await projectDependencies(target, read);
     // with several paths, say which one each file came from
     const show = (f: string) => (targets.length > 1 ? join(target, f) : f);
     files.push(...found.files.map(show));
@@ -57,7 +59,7 @@ export async function scanProjects(engine: TrueOrigin, paths: readonly string[],
 
   const deps = [...listedIn].slice(0, limit);
   if (deps.length) onStart?.(files, deps.length);
-  const results = await engine.verifyMany(deps.map(([input]) => input), CONCURRENCY);
+  const results = await engine.verifyMany(deps.map(([input]) => input), CONCURRENCY, onProgress);
   const all = deps.map(([input, files], i): Checked | Failed => {
     const r = results[i]!;
     return r instanceof Error ? { input, files, error: r } : { input, files, result: r };

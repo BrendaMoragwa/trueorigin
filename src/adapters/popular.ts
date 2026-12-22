@@ -3,7 +3,7 @@
 
 import { normalizePypi } from '../core/purl.js';
 import type { Downloads, HttpClient } from '../core/types.js';
-import { getJson } from './http.js';
+import { getJson, HttpError } from './http.js';
 
 export interface PopularIndex {
   period: Downloads['period'];
@@ -15,6 +15,9 @@ export interface PopularIndex {
 // moved from hugovk.github.io in 2026; the old host 301s here.
 const TOP_PYPI = 'https://hugovk.dev/top-pypi-packages/top-pypi-packages.min.json';
 const CRATES_PAGES = 5; // top 500 by recent downloads
+// https://github.com/wooorm/npm-high-impact: the ~20k most downloaded npm packages, as a js array.
+// npm has a bulk downloads api, so this is only needed for scopes (which that api doesn't take).
+const TOP_NPM = 'https://raw.githubusercontent.com/wooorm/npm-high-impact/main/lib/top-download.js';
 
 export const normalizeCrate = (n: string) => n.toLowerCase().replace(/_/g, '-');
 
@@ -22,16 +25,35 @@ export const normalizeCrate = (n: string) => n.toLowerCase().replace(/_/g, '-');
 const REFRESH_MS = 24 * 60 * 60 * 1000;
 
 export class PopularLists {
-  private readonly memo = new Map<string, { at: number; list: Promise<PopularIndex> }>();
+  private readonly memo = new Map<string, { at: number; list: Promise<unknown> }>();
 
   constructor(private readonly http: HttpClient) {}
 
   get(registry: 'pypi' | 'cargo'): Promise<PopularIndex> {
-    const hit = this.memo.get(registry);
-    if (hit && Date.now() - hit.at < REFRESH_MS) return hit.list;
-    const list = registry === 'pypi' ? this.pypi() : this.cargo();
-    this.memo.set(registry, { at: Date.now(), list });
-    list.catch(() => this.memo.delete(registry)); // don't remember failures
+    return this.cached(registry, () => (registry === 'pypi' ? this.pypi() : this.cargo()));
+  }
+
+  /** scopes (without the @) of the most downloaded scoped packages */
+  npmScopes(): Promise<ReadonlySet<string>> {
+    return this.cached('npm-scopes', async () => {
+      const res = await this.http.get(TOP_NPM);
+      if (res.status === 404) return new Set<string>(); // same as the other lists: no list, no hits
+      if (res.status !== 200) throw new HttpError(`raw.githubusercontent.com returned ${res.status}`, res.status);
+      const scopes = new Set<string>();
+      for (const m of res.body.matchAll(/["']@([^"'/]+)\//g)) if (SAFE_NAME.test(m[1]!)) scopes.add(m[1]!);
+      // the real list has over a thousand. none means the file changed shape, and an empty set
+      // would quietly turn the check off
+      if (!scopes.size) throw new HttpError('npm-high-impact list has no scopes (format changed?)');
+      return scopes;
+    });
+  }
+
+  private cached<T>(key: string, load: () => Promise<T>): Promise<T> {
+    const hit = this.memo.get(key);
+    if (hit && Date.now() - hit.at < REFRESH_MS) return hit.list as Promise<T>;
+    const list = load();
+    this.memo.set(key, { at: Date.now(), list });
+    list.catch(() => this.memo.delete(key)); // don't remember failures
     return list;
   }
 

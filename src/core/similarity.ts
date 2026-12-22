@@ -77,3 +77,12 @@ export function typoCandidates(name: string, limit = 256): string[] {
 }
 
 const isNpmSafe = (n: string) => /^[a-z0-9][a-z0-9._-]*$/.test(n);
+
+/** names in `pool` that `name` could be a typo or decoy of, including any one-letter slip (requets) */
+export function neighbours(name: string, pool: ReadonlySet<string> | ReadonlyMap<string, unknown>, candidates = typoCandidates(name)): string[] {
+  const out = new Set(candidates.filter((c) => pool.has(c)));
+  if (name.length >= MIN_EDIT_LENGTH)
+    for (const n of pool.keys()) if (Math.abs(n.length - name.length) <= 1 && editDistance(name, n, 1) <= 1) out.add(n);
+  out.delete(name);
+  return [...out];
+}

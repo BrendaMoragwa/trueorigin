@@ -30,11 +30,15 @@ export interface RegistryPackage {
   staging?: boolean;
   /** when `version` came out, if the registry response says (npm's doesn't) */
   released?: string;
+  /** published under a prefix the registry verified for its owner (nuget) */
+  ownerVerified?: boolean;
+  /** accounts that can publish it, lowercased, when the response includes them */
+  owners?: string[];
 }
 
 export interface Registry {
   readonly id: RegistryId;
-  /** file in a repo that declares the package name. gems use .gemspec (ruby code), so no manifest. */
+  /** file at a repo's root that declares the package name. gems use .gemspec (ruby code), so no manifest. */
   readonly manifest?: string;
   /** look for the manifest in <name>/ too (cargo and python workspaces often lay it out that way) */
   readonly nestedManifest: boolean;
@@ -42,13 +46,18 @@ export interface Registry {
   readonly provenanceSystem?: 'npm' | 'pypi';
   /** GitHub "primary language" values worth guessing package names for */
   readonly languages: readonly string[];
-  claimedName(file: string): string | undefined;
+  /** `path` is where the file was found, for formats where the file name is the default (.csproj) */
+  claimedName(file: string, path?: string): string | undefined;
+  /** where in the source repo to look for `name`'s manifest, when it isn't just `manifest` */
+  manifestPaths?(name: string): string[];
   lookup(name: string, version?: string): Promise<RegistryPackage | undefined>;
   /** first release of the name. only the registries we check packages on have it */
   created?(name: string): Promise<Date | undefined>;
+  /** for registries whose package response doesn't include `owners` */
+  owners?(name: string): Promise<string[] | undefined>;
   same(a: string, b: string): boolean;
-  /** name to try when all we have is the repo */
-  guess(repo: RepoRef): string;
+  /** name to try when all we have is the repo. maven's group id can't be guessed from one */
+  guess?(repo: RepoRef): string;
 }
 
 /** github repos from a list of urls, deduped, in order */
@@ -90,14 +99,16 @@ function jsonName(text: string): string | undefined {
 // a repo's manifest is attacker-controlled. a "name" that isn't a valid package name (say, an
 // instruction aimed at whatever AI reads our output) is treated as no name at all.
 const COMPOSER_NAME = /^[a-z0-9][a-z0-9_.-]*\/[a-z0-9][a-z0-9_.-]*$/i;
-const onlyValid = (eco: PackageEcosystem) => (name: string | undefined) => (name && validName(eco, name) ? name : undefined);
+export const onlyValid = (eco: PackageEcosystem) => (name: string | undefined) => (name && validName(eco, name) ? name : undefined);
 
 /** earliest valid date, as iso */
-function earliest(dates: readonly (string | null | undefined)[]): string | undefined {
+export function earliest(dates: readonly (string | null | undefined)[]): string | undefined {
   const times = dates.map((d) => Date.parse(d ?? '')).filter((t) => !Number.isNaN(t));
   return times.length ? new Date(Math.min(...times)).toISOString() : undefined;
 }
 const asDate = (iso: string | undefined) => (iso ? new Date(iso) : undefined);
+/** account names, lowercased, junk dropped */
+export const ownerNames = (names: readonly (string | null | undefined)[]): string[] => [...new Set(names.filter((n): n is string => typeof n === 'string' && n.length > 0).map((n) => n.toLowerCase()))];
 
 const enc = encodeURIComponent;
 
@@ -112,6 +123,8 @@ export class NpmSource implements Registry {
     private readonly deps: DepsDev,
   ) {}
   claimedName = (t: string) => onlyValid('npm')(jsonName(t));
+  // monorepos without repository.directory usually keep packages in packages/<name>
+  manifestPaths = (name: string) => ['package.json', `packages/${name.replace(/^@[^/]+\//, '')}/package.json`];
   same = (a: string, b: string) => a === b;
   guess = (r: RepoRef) => r.repo;
   async lookup(name: string, version?: string): Promise<RegistryPackage | undefined> {
@@ -136,6 +149,12 @@ export class NpmSource implements Registry {
     const r = await this.deps.releases('npm', name).catch(() => undefined);
     return r?.first ?? this.npm.created(name);
   }
+  // the registry's own access list. a version's `maintainers` field comes from the publisher's upload
+  // (manifest confusion), so an impersonator could list the real maintainers there.
+  async owners(name: string): Promise<string[] | undefined> {
+    const accounts = await this.npm.collaborators(name);
+    return accounts && ownerNames(accounts);
+  }
 }
 
 interface PypiFile {
@@ -148,6 +167,7 @@ interface PypiJson {
   urls?: PypiFile[];
   /** every version's files (only in the unpinned response) */
   releases?: Record<string, PypiFile[]>;
+  ownership?: { organization?: string | null; roles?: { user?: string }[] };
 }
 
 export class PypiSource implements Registry {
@@ -168,12 +188,15 @@ export class PypiSource implements Registry {
     // "Source"/"Repository" style keys first, then everything else
     const keyed = Object.entries(urls).sort(([a], [b]) => rank(a) - rank(b)).map(([, u]) => u);
     const released = earliest((j.urls ?? []).map((u) => u.upload_time_iso_8601));
+    const org = j.ownership?.organization;
+    const owners = ownerNames([...(j.ownership?.roles ?? []).map((r) => r.user), org && `org:${org}`]);
     return {
       name: j.info.name,
       ...(j.info.version && { version: j.info.version }),
       ...(version && !pinned && { versionMissing: true }),
       repos: reposFrom([...keyed, j.info.home_page, j.info.download_url]),
       ...(released && { released }),
+      ...(owners.length && { owners }),
     };
   }
   // same url as an unpinned lookup, so normally a cache hit
@@ -224,6 +247,10 @@ export class CargoSource implements Registry {
   async created(name: string): Promise<Date | undefined> {
     const j = await getJson<CrateJson>(this.http, `https://crates.io/api/v1/crates/${enc(name)}`);
     return asDate(earliest([j?.crate.created_at]));
+  }
+  async owners(name: string): Promise<string[] | undefined> {
+    const j = await getJson<{ users?: { login?: string }[] }>(this.http, `https://crates.io/api/v1/crates/${enc(name)}/owners`);
+    return j ? ownerNames(j.users?.map((u) => u.login) ?? []) : undefined;
   }
 }
 

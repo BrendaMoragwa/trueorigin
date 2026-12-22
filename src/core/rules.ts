@@ -9,7 +9,7 @@ import type { Decision, Evidence, Facts, PackageFacts, RepoFacts, Strength, Subj
 
 // downloads per week; below this popularity doesn't tell us much
 const WIDELY_USED = 100_000;
-const PERIOD_WORD = { week: 'week', month: 'month', quarter: '90 days' } as const;
+const PERIOD_WORD = { week: 'in the last week', month: 'in the last month', quarter: 'in the last 90 days', total: 'in total' } as const;
 
 // repos in languages we don't have a registry for (go, c, ...) can still be judged by track record.
 // stars can be bought, but not thousands of them on a repo that's been around for years.
@@ -68,7 +68,8 @@ function decidePackage(subject: Subject, f: PackageFacts): Decision {
   }
 
   ev.push({ check: 'registry', result: 'pass', detail: `Published on ${reg}${f.version ? ` (version ${q(f.version)})` : ''}` });
-  if (f.downloads) ev.push({ check: 'popularity', result: 'info', detail: `${fmtCount(f.downloads.count)} downloads in the last ${PERIOD_WORD[f.downloads.period]}` });
+  if (f.downloads) ev.push({ check: 'popularity', result: 'info', detail: `${fmtCount(f.downloads.count)} downloads ${PERIOD_WORD[f.downloads.period]}` });
+  if (f.ownerVerified) ev.push({ check: 'owner', result: 'pass', detail: `Name prefix is reserved for its verified owner on ${reg}` });
   if (f.deprecated) ev.push({ check: 'deprecated', result: 'warn', detail: 'This version is deprecated' });
   const age = f.ageDays;
   const brandNew = age !== undefined && age < NEW_DAYS && isQuiet(f.downloads);
@@ -94,23 +95,33 @@ function decidePackage(subject: Subject, f: PackageFacts): Decision {
   else ev.push({ check: 'provenance', result: 'info', detail: 'No signed build provenance' });
 
   const b = f.backlink;
-  if (b.status === 'match') ev.push({ check: 'backlink', result: 'pass', detail: `Source repo's ${f.manifest} names ${name}` });
+  // monorepos publish several packages from one repo (regex and regex-syntax, undici and undici-types).
+  // shared owners, or a build signed from that repo, makes this a sibling rather than a borrower.
+  const sibling = b.status === 'mismatch' && b.confirmed && (b.sameOwner === true || provMatch);
+  const borrowed = b.status === 'mismatch' && b.confirmed && !sibling;
+  const linked = b.status === 'match' || sibling;
+  if (b.status === 'match') ev.push({ check: 'backlink', result: 'pass', detail: `Source repo's ${b.file ?? f.manifest} names ${name}` });
+  else if (sibling)
+    ev.push({ check: 'backlink', result: 'pass', detail: `Lives in the repo of ${reg} ${q(b.claimedName)}, ${b.sameOwner ? 'published by the same owners' : 'and its signed build comes from there'}` });
   else if (b.status === 'mismatch')
     ev.push({
       check: 'backlink',
       result: b.confirmed ? 'fail' : 'warn',
       detail: b.confirmed
-        ? `Source repo belongs to ${q(b.claimedName)}, and ${reg} ${q(b.claimedName)} confirms that repo`
+        ? `Source repo belongs to ${q(b.claimedName)}, and ${reg} ${q(b.claimedName)} confirms that repo${b.sameOwner === false ? ', but has different owners' : ''}`
         : `Source repo's ${f.manifest} names ${q(b.claimedName)}, not ${name}`,
     });
   else if (b.status === 'inconclusive') ev.push({ check: 'backlink', result: 'info', detail: b.reason });
 
   addLookEv();
 
-  if (b.status === 'mismatch' && b.confirmed)
-    return out('IMPERSONATION', 'strong', `Claims the source repo of ${q(b.claimedName)}. Use ${q(b.claimedName)} instead.`, ev, purl(b.claimedName));
-  if (provConflict) return out('SUSPICIOUS', 'moderate', 'Declared source and signed build source disagree.', ev);
-  if (look) return out('SUSPICIOUS', b.status === 'match' ? 'moderate' : 'strong', `Possible typosquat of ${q(look.name)}.`, ev, lookPurl);
+  if (borrowed)
+    return out('IMPERSONATION', b.sameOwner === false ? 'strong' : 'moderate', `Claims the source repo of ${q(b.claimedName)}. Use ${q(b.claimedName)} instead.`, ev, purl(b.claimedName));
+  if (provConflict)
+    return f.provenanceUnresolved
+      ? out('UNKNOWN', 'weak', "The signed build names a different repo, and GitHub couldn't be asked whether it's the same one renamed. Try again later.", ev)
+      : out('SUSPICIOUS', 'moderate', 'Declared source and signed build source disagree.', ev);
+  if (look) return out('SUSPICIOUS', linked ? 'moderate' : 'strong', `Possible typosquat of ${q(look.name)}.`, ev, lookPurl);
   // a brand-new upload shows a placeholder for a few minutes. typosquat checks above still apply.
   if (f.staging) {
     ev.push({ check: 'registry', result: 'info', detail: 'npm is still processing this package (only a placeholder version is visible)' });
@@ -128,17 +139,21 @@ function decidePackage(subject: Subject, f: PackageFacts): Decision {
   }
   // made-up names get exploited like this: an AI suggests a package that doesn't exist, and someone
   // registers it. a matching repo, even a signed build, is cheap to set up for a name that new.
-  if (brandNew) {
-    const checksOut = provMatch || !!provOwner || b.status === 'match';
+  // a reserved prefix can't be squatted, however new the name is
+  if (brandNew && !f.ownerVerified) {
+    const checksOut = provMatch || !!provOwner || linked;
     return checksOut
       ? out('UNKNOWN', 'weak', `Brand new (first published ${ago(age)}) and barely used. Its source checks out, but a name this new can't be confirmed yet. Make sure it's the package you meant.`, ev)
       : out('SUSPICIOUS', 'moderate', `Brand new (first published ${ago(age)}), barely used, and no source repo backs it up. Made-up package names get registered like this. Make sure it's the package you meant.`, ev);
   }
-  if (provMatch && b.status !== 'mismatch')
-    return out('VERIFIED_OFFICIAL', b.status === 'match' ? 'strong' : 'moderate', `Signed build and source repo confirm this is the official ${name}.`, ev);
-  if (provOwner && b.status === 'match') return out('VERIFIED_OFFICIAL', 'moderate', `Signed build and source repo confirm this is the official ${name}.`, ev);
-  if (b.status === 'match' || provMatch) return out('LIKELY_OFFICIAL', 'moderate', 'Package and source repo point to each other.', ev);
-  if (b.status === 'mismatch') return out('SUSPICIOUS', 'weak', 'Declared source repo publishes a different package.', ev);
+  // a repo that names some other package, without vouching for this one, is usually a monorepo root
+  const unvouched = b.status === 'mismatch' && !sibling;
+  if (provMatch && !unvouched)
+    return out('VERIFIED_OFFICIAL', linked ? 'strong' : 'moderate', `Signed build and source repo confirm this is the official ${name}.`, ev);
+  if (provOwner && linked) return out('VERIFIED_OFFICIAL', 'moderate', `Signed build and source repo confirm this is the official ${name}.`, ev);
+  if (f.ownerVerified && !unvouched) return out('LIKELY_OFFICIAL', 'strong', `Published under a name prefix ${reg} has verified for its owner.`, ev);
+  if (sibling) return out('LIKELY_OFFICIAL', 'moderate', `Part of the ${q(b.claimedName)} project: same source repo, same owners.`, ev);
+  if (linked || provMatch) return out('LIKELY_OFFICIAL', 'moderate', 'Package and source repo point to each other.', ev);
   if (f.downloads && perWeek(f.downloads) >= WIDELY_USED) return out('LIKELY_OFFICIAL', 'weak', 'Widely used package. Its source repo could not be double-checked.', ev);
   return out('UNKNOWN', 'weak', UNCONFIRMED, ev);
 }

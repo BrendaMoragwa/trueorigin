@@ -31,7 +31,7 @@ const TOOL = {
   description:
     'Checks whether packages or GitHub repos are the official source, before you install, recommend or clone them. ' +
     'Catches typosquats, made-up package names, made-up versions, forks and copies, and says what the real one is. ' +
-    'Accepts npm names (axios, @scope/pkg@1.2.3), pypi:name==version, cargo:name@version, and GitHub URLs.',
+    'Accepts npm names (axios, @scope/pkg@1.2.3), pypi:name==version, cargo:name@version, nuget:Name@version, maven:group:artifact@version, and GitHub URLs.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -52,12 +52,13 @@ const SCAN_TOOL = {
   name: 'scan_project',
   title: 'Scan project dependencies',
   description:
-    'Checks every direct dependency a project lists in package.json, requirements*.txt, pyproject.toml or Cargo.toml, ' +
-    'and reports the ones that are not official sources. Only files with those names are read.',
+    'Checks every dependency a project lists (package.json, requirements*.txt, pyproject.toml, Cargo.toml, .csproj, pom.xml, build.gradle) ' +
+    'and reports the ones that are not official sources. Only dependency files are read.',
   inputSchema: {
     type: 'object',
     properties: {
       path: { type: 'string', description: "Project folder or one dependency file. Relative paths start from the server's working directory, which is also the default." },
+      lockfiles: { type: 'boolean', description: 'Also read lockfiles, which list every package an install pulls in. Slower.' },
     },
   },
   annotations: { readOnlyHint: true, openWorldHint: true },
@@ -147,7 +148,7 @@ export class McpServer {
     if (typeof path !== 'string') return toolError('"path" must be a string.');
     let report: ScanReport;
     try {
-      report = await scanProjects(this.engine, [path], { limit: MAX_SCAN });
+      report = await scanProjects(this.engine, [path], { limit: MAX_SCAN, lockfiles: args.lockfiles === true });
     } catch (e) {
       if (e instanceof ManifestError) return toolError(e.message);
       throw e;
@@ -158,7 +159,8 @@ export class McpServer {
       `Scanned ${files.join(', ')}: ${found} dependencies${found > all.length ? `, checked the first ${all.length}` : ''}.`,
       ...problems.map((r) => `${summarize(r.result)}\nListed in ${r.files.join(', ')}`),
       ...failed.map((r) => `${r.input}: could not check (${r.error.message})`),
-      ...(official.length ? [`OFFICIAL: ${official.map((r) => displayPurl(r.result.subject)).join(', ')}`] : []),
+      // the model only needs the problems spelled out; a long list of fine names is wasted context
+      ...(official.length ? [`OFFICIAL: ${official.length > 60 ? `${official.length} dependencies` : official.map((r) => displayPurl(r.result.subject)).join(', ')}`] : []),
     ];
     const results = all.map((r) => ('error' in r ? { input: r.input, files: r.files, error: r.error.message } : { ...r.result, files: r.files }));
     return { content: [{ type: 'text', text: text.join('\n\n') }], structuredContent: { files, results } };

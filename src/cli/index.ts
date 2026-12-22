@@ -20,19 +20,25 @@ Usage
   trueorigin mcp                   MCP server over stdio, for Claude, Cursor and other agents
 
 Inputs
-  axios, npm:axios            npm package
-  pypi:requests==2.32.3       PyPI package
-  cargo:serde                 crates.io crate
-  https://github.com/o/r      any GitHub repo (checked against npm, PyPI,
-                              crates.io, RubyGems and Packagist)
+  axios, npm:axios                 npm package
+  pypi:requests==2.32.3            PyPI package
+  cargo:serde                      crates.io crate
+  nuget:Newtonsoft.Json@13.0.3     NuGet package
+  maven:com.google.guava:guava     Maven Central artifact (group:artifact[@version])
+  https://github.com/o/r           any GitHub repo (checked against all of the above,
+                                   plus RubyGems and Packagist)
 
-Scan reads package.json, requirements*.txt, pyproject.toml and Cargo.toml
-(direct dependencies, not lockfiles)
+Scan reads package.json, requirements*.txt, pyproject.toml, Cargo.toml, *.csproj,
+packages.config, Directory.Packages.props, pom.xml, build.gradle(.kts) and
+gradle/libs.versions.toml. With --lockfile it also reads lockfiles (package-lock.json,
+yarn.lock, pnpm-lock.yaml, bun.lock, Cargo.lock, poetry.lock, uv.lock, Pipfile.lock,
+packages.lock.json, gradle.lockfile), which list every package at its exact version.
 
 Options
   -q, --quiet   Just the answer, without the evidence
   -d, --details Also show the detailed verdict level
   --json        Machine-readable output, with the detailed verdict levels
+  --lockfile    scan: read lockfiles too (slower: every transitive package)
   --block       Stop installs that aren't official or don't exist
   --no-cache    Skip the local cache
   -v, --version
@@ -117,12 +123,13 @@ async function check(cmd: 'check' | 'scan', argv: string[], defaults: { json: bo
       details: { type: 'boolean', short: 'd' },
       quiet: { type: 'boolean', short: 'q' },
       'no-cache': { type: 'boolean' },
+      lockfile: { type: 'boolean' },
     },
   });
   const fmt = { evidence: !(defaults.quiet || values.quiet), level: defaults.details || !!values.details };
   const json = defaults.json || !!values.json;
   const engine = createTrueOrigin({ cache: defaults.cache && !values['no-cache'] });
-  if (cmd === 'scan') return scan(engine, positionals, { ...fmt, json });
+  if (cmd === 'scan') return scan(engine, positionals, { ...fmt, json, lockfiles: !!values.lockfile });
 
   if (!positionals.length) {
     process.stderr.write('Usage: trueorigin check <name|url>...\n');

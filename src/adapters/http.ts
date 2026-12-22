@@ -12,6 +12,9 @@ export const ALLOWED_HOSTS: ReadonlySet<string> = new Set([
   'crates.io',
   'rubygems.org',
   'repo.packagist.org',
+  'api.nuget.org',
+  'azuresearch-usnc.nuget.org',
+  'repo1.maven.org',
   'packages.ecosyste.ms',
   'hugovk.dev',
 ]);

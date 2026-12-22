@@ -43,14 +43,17 @@ trueorigin check axios
 trueorigin check @babel/core@7.24.0
 trueorigin check pypi:requests
 trueorigin check cargo:serde
+trueorigin check nuget:Newtonsoft.Json@13.0.3
+trueorigin check maven:com.google.guava:guava
 trueorigin check https://github.com/axios/axios
 trueorigin check -q axios                    # just the answer
 trueorigin check -d axios                    # also the detailed level
 trueorigin check axios lodash zod --json
 
-# every dependency in this folder's package.json, requirements*.txt, pyproject.toml, Cargo.toml
+# every dependency this folder's project files list
 trueorigin scan
 trueorigin scan ../other-app services/api/requirements.txt
+trueorigin scan --lockfile        # also every package the lockfiles pull in, at the exact version
 
 # check, then hand off to npm
 trueorigin npm install axios
@@ -77,7 +80,7 @@ OFFICIAL  9 dependencies
 11 checked: 9 official, 0 can't confirm, 1 not official, 1 don't exist
 ```
 
-It reads direct dependencies only, not lockfiles, and only files with those names.
+It reads package.json, requirements*.txt, pyproject.toml, Cargo.toml, `*.csproj`, packages.config, Directory.Packages.props, pom.xml, build.gradle(.kts) and gradle/libs.versions.toml, and nothing else. With `--lockfile` it also reads package-lock.json, yarn.lock, pnpm-lock.yaml, bun.lock, Cargo.lock, poetry.lock, uv.lock, Pipfile.lock, packages.lock.json and gradle.lockfile. Those list every transitive package, so a big app can mean a thousand checks: ripgrep's 54 crates take about 3 seconds, a 77-package poetry.lock about 4. Packages from private registries, local paths and workspaces are skipped.
 
 Set `GITHUB_TOKEN` if you check a lot of GitHub repos, since the unauthenticated API limit is 60 requests/hour. `TRUEORIGIN_MODE=block` makes `--block` the default.
 
@@ -142,6 +145,8 @@ Use both if you can. The MCP tool helps the agent pick the right package, the ho
 | JavaScript (npm) | yes, with typo detection | yes |
 | Python (PyPI) | yes, with typo detection | yes |
 | Rust (crates.io) | yes, with typo detection | yes |
+| .NET (NuGet) | yes, with typo detection | yes |
+| Java (Maven Central) | yes, no typo detection (Central publishes no download numbers) | yes |
 | Ruby (RubyGems) | not yet | yes |
 | PHP (Packagist) | not yet | yes |
 | Go, C, anything else | n/a | forks, copies, track record |
@@ -171,12 +176,14 @@ The basic idea is that the real project's pieces point at each other, and they'r
 On top of that:
 
 - signed build provenance (SLSA/Sigstore), as verified by [deps.dev](https://deps.dev)
-- typo detection: generates likely misspellings and decoy variants (`axois`, `axios-official`, `real-axios`, `axioshq`). For npm they're looked up in one bulk call to the npm downloads API. PyPI and crates.io have no bulk stats, so the name is compared against their most downloaded packages instead ([top-pypi-packages](https://github.com/hugovk/top-pypi-packages), crates.io's own ranking). Works for package names and repo names.
+- typo detection: generates likely misspellings and decoy variants (`axois`, `axios-official`, `real-axios`, `axioshq`, `@angullar/core`). For npm they're looked up in one bulk call to the npm downloads API. PyPI and crates.io have no bulk stats, so the name is compared against their most downloaded packages instead ([top-pypi-packages](https://github.com/hugovk/top-pypi-packages), crates.io's own ranking). Works for package names and repo names.
 - names a registry took down, usually for malware (npm's security placeholders, and PyPI/crates.io removals via [ecosyste.ms](https://ecosyste.ms))
 - repo names that contain another repo's address (`https-github.com-BerriAI-litellm`)
 - brand-new packages: AI assistants suggest names that don't exist, and people register them. A package under 30 days old with under 1,000 weekly downloads is never called official. With no source repo backing it up it's NOT OFFICIAL, otherwise CAN'T CONFIRM.
 - repo takeovers (repojacking): when an owner renames or deletes their account, someone else can register the old name, and every registry link and old signed build still points at it. A repo can't be younger than the releases that point to it, so if npm `x` was last released in 2020 and `github.com/bob/x` was created last month, it's flagged.
 - GitHub metadata: forks, renames, archived repos, verified orgs, same-name repos with way more stars, and how long the repo has been around
+- NuGet's reserved prefixes: a name like `Newtonsoft.Json` can only be published by its verified owner, so it can't be squatted
+- monorepos: `regex-syntax` lives in the `regex` repo and `undici-types` in `undici`'s. A package in another package's repo is official when the same people publish both, and impersonation when they don't
 
 There's no AI in the decision. It's plain rules, so a README can't talk its way into a pass. More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -195,8 +202,10 @@ Output follows a versioned schema (`schemaVersion: "1"`).
 
 - Official doesn't mean safe. A maintainer account can still get hijacked, so use this alongside a malware scanner (GuardDog) and a vulnerability scanner (OSV-Scanner).
 - Typo detection skips names shorter than 5 letters, where one-letter changes mostly hit unrelated packages. For PyPI and crates.io it only knows about the top 15,000 and top 500 packages respectively.
-- No typo detection for scoped npm packages yet.
+- Scoped npm names are checked for look-alike scopes (`@angullar/core`), against the scopes in the ~20,000 most downloaded packages ([npm-high-impact](https://github.com/wooorm/npm-high-impact)). Only a scope's owner can publish inside it, so `@types/nodee` can't be a typosquat.
 - Websites can't be checked yet, only packages and GitHub repos.
+- Only GitHub sources can be confirmed. A project hosted elsewhere (Apache's gitbox, GitLab) comes back CAN'T CONFIRM, with its source named in the evidence.
+- Maven artifacts whose build doesn't state its group in a pom.xml or a plain `group =` line (okhttp sets it in build logic) come back CAN'T CONFIRM.
 - Small packages with no repo or provenance usually come back `UNKNOWN`.
 - New packages, including trueorigin itself for its first month, come back CAN'T CONFIRM until they're 30 days old or past 1,000 downloads a week. That's on purpose.
 - Repo takeovers are only checked when you check the repo itself (or the hook sees a clone). Package checks don't look at the repo's creation date, since that costs a GitHub API call per package.

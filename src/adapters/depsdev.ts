@@ -11,17 +11,18 @@ interface AttestationJson {
   verified?: boolean;
 }
 
-interface VersionJson {
+export interface VersionJson {
   publishedAt?: string;
   slsaProvenances?: AttestationJson[];
   attestations?: AttestationJson[];
+  links?: { label?: string; url?: string }[];
 }
 
 interface PackageJson {
   versions?: { publishedAt?: string; isDefault?: boolean }[];
 }
 
-export type DepsSystem = 'npm' | 'pypi' | 'cargo';
+export type DepsSystem = 'npm' | 'pypi' | 'cargo' | 'nuget' | 'maven';
 
 export interface Releases {
   first: Date;
@@ -53,8 +54,17 @@ export class DepsDev {
     return { first: new Date(Math.min(...times)), latest: new Date(latest) };
   }
 
+  /** declared links for one version (deps.dev resolves maven's inherited parent poms for us) */
+  async sourceLinks(system: DepsSystem, name: string, version: string): Promise<{ urls: string[]; publishedAt?: string } | undefined> {
+    const v = await this.version(system, name, version);
+    if (!v) return undefined;
+    // SOURCE_REPO first, then anything else that might be a repo (homepage, issue tracker)
+    const links = [...(v.links ?? [])].sort((a, b) => Number(b.label === 'SOURCE_REPO') - Number(a.label === 'SOURCE_REPO'));
+    return { urls: links.flatMap((l) => (l.url ? [l.url] : [])), ...(v.publishedAt && { publishedAt: v.publishedAt }) };
+  }
+
   /** same request as provenance(), so it's usually already cached */
-  async publishedAt(system: 'npm' | 'pypi', name: string, version: string): Promise<Date | undefined> {
+  async publishedAt(system: DepsSystem, name: string, version: string): Promise<Date | undefined> {
     const t = Date.parse((await this.version(system, name, version))?.publishedAt ?? '');
     return Number.isNaN(t) ? undefined : new Date(t);
   }
@@ -86,7 +96,7 @@ export class DepsDev {
     return [...names];
   }
 
-  private version(system: 'npm' | 'pypi', name: string, version: string): Promise<VersionJson | undefined> {
+  private version(system: DepsSystem, name: string, version: string): Promise<VersionJson | undefined> {
     return getJson<VersionJson>(this.http, `${BASE}/systems/${system}/packages/${encodeURIComponent(name)}/versions/${encodeURIComponent(version)}`);
   }
 
