@@ -281,7 +281,7 @@ Output follows a versioned schema (`schemaVersion: "1"`).
 ## Roadmap
 
 - RubyGems/Packagist package checks, GitLab and Codeberg sources
-- plugin hooks on file writes and prompts, shell integration, pre-commit hook, GitHub Action
+- shell integration, pre-commit hook, GitHub Action
 - public dataset of real vs. fake packages with accuracy numbers
 - HTTP API, Docker Hub, Hugging Face, VS Code Marketplace, n8n community nodes, browser extension
 
