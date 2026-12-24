@@ -165,6 +165,21 @@ describe('mcp scan_project', () => {
     }
   });
 
+  it('gives full detail for problems only, so a big project fits in one tool result', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'trueorigin-mcp-'));
+    try {
+      await writeFile(join(dir, 'package.json'), JSON.stringify({ dependencies: { axios: '^1.0.0', axois: '^1.0.0' } }));
+      const out = (await scan({ path: dir })).result.structuredContent;
+      assert.deepEqual(out.results.map((r: { subject: string }) => r.subject), ['pkg:npm/axois']);
+      assert.ok(out.results[0].evidence.length > 0);
+      assert.equal(out.checked, 2);
+      assert.equal(out.official, 1);
+      assert.deepEqual(out.officialSources, ['npm:axios']);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('refuses anything that is not a dependency file', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'trueorigin-mcp-'));
     try {

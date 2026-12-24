@@ -79,7 +79,7 @@ export class TopListStats implements StatsSource {
     let best: Lookalike | undefined;
     for (const c of neighbours(self, top.counts, typoCandidates(self).map(this.normalize))) {
       const count = top.counts.get(c)!;
-      if (!best || count > best.downloads.count) best = { name: c, downloads: { count, period: top.period } };
+      if (!best || count > best.downloads.count) best = { name: top.names.get(c) ?? c, downloads: { count, period: top.period } };
     }
     const ratio = best ? perWeek(best.downloads) / Math.max(own, 1) : 0;
     return {

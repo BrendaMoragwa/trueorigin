@@ -33,7 +33,7 @@ describe('claude code plugin', () => {
     const [pre] = hooks.hooks.PreToolUse;
     assert.equal(pre.matcher, 'Bash|PowerShell|Write|Edit|MultiEdit'); // windows runs commands through PowerShell
     assert.deepEqual(pre.hooks.map((h: { command: string; args: string[] }) => [h.command, ...h.args]), [['node', bin, 'hook', 'claude-code']]);
-    assert.deepEqual(plugin.mcpServers.trueorigin, { command: 'node', args: [bin, 'mcp'] });
+    assert.deepEqual(plugin.mcpServers.check, { command: 'node', args: [bin, 'mcp'] });
   });
 
   it('has a strict setting, which reaches the hook as CLAUDE_PLUGIN_OPTION_STRICT', () => {

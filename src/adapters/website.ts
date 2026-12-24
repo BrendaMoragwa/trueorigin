@@ -208,8 +208,9 @@ export class SiteAdapter implements SourceAdapter<SiteFacts> {
     const unpy = names.flatMap((n) => (/^py[a-z0-9]{3}/.test(n) ? [n.slice(2)] : []));
     for (const [registry, list, norm] of [['pypi', pypi, normalizePypi], ['cargo', cargo, normalizeCrate]] as const) {
       if (!list) continue;
-      for (const n of registry === 'pypi' ? [...names, ...unpy] : names) add(registry, norm(n), list.counts.get(norm(n)), list.period, true);
-      for (const n of neighbours(norm(label), list.counts, typos.map(norm))) add(registry, n, list.counts.get(n), list.period, false);
+      const spelled = (key: string) => list.names.get(key) ?? key;
+      for (const n of registry === 'pypi' ? [...names, ...unpy] : names) add(registry, spelled(norm(n)), list.counts.get(norm(n)), list.period, true);
+      for (const n of neighbours(norm(label), list.counts, typos.map(norm))) add(registry, spelled(n), list.counts.get(n), list.period, false);
     }
     return hits.sort((a, b) => Number(b.named) - Number(a.named) || perWeek(b.downloads) - perWeek(a.downloads));
   }

@@ -58,3 +58,26 @@ describe('scoped npm typos', () => {
     assert.equal((await createTrueOrigin({ http }).verify('@acme/utils')).verdict, 'UNKNOWN');
   });
 });
+
+describe('npm typo checks for popular packages', () => {
+  // the biggest bulk request: how many names one downloads call asked about
+  const widest = (http: FakeHttp) => Math.max(...downloadsHost(http).map((c) => decodeURIComponent(c.split('/').pop()!).split(',').length));
+  const pkgs = { 'registry.npmjs.org/lodahs/latest': manifest('lodahs', 'me/lodahs'), 'registry.npmjs.org/quiet-lib/latest': manifest('quiet-lib', 'me/quiet-lib') };
+
+  it('matches a popular package against the top list instead of asking about every typo', async () => {
+    const http = new FakeHttp(router({ ...topList('lodash', 'react'), ...pkgs }, { lodahs: 40_000, lodash: 2e8 }));
+    const [r] = await createTrueOrigin({ http }).verifyMany(['lodahs']);
+    assert.match((r as { summary: string }).summary, /typosquat of "lodash"/);
+    assert.ok(widest(http) <= 2, `asked about ${widest(http)} names in one call`);
+  });
+
+  it('still asks about every candidate for a quiet package, and when the list is down', async () => {
+    const quiet = new FakeHttp(router({ ...topList('lodash'), ...pkgs }, { 'quiet-lib': 5 }));
+    await createTrueOrigin({ http: quiet }).verifyMany(['quiet-lib']);
+    assert.ok(widest(quiet) > 50);
+    const down = new FakeHttp((u) => (u.hostname === 'raw.githubusercontent.com' && u.pathname.includes('npm-high-impact') ? 404 : router(pkgs, { lodahs: 40_000, lodash: 2e8 })(u)));
+    const [r] = await createTrueOrigin({ http: down }).verifyMany(['lodahs']);
+    assert.match((r as { summary: string }).summary, /typosquat of "lodash"/);
+    assert.ok(widest(down) > 50);
+  });
+});

@@ -9,6 +9,8 @@ export interface PopularIndex {
   period: Downloads['period'];
   /** normalized name -> downloads in `period` */
   counts: ReadonlyMap<string, number>;
+  /** normalized -> registry spelling, for output (serde-json -> serde_json) */
+  names: ReadonlyMap<string, string>;
 }
 
 // https://github.com/hugovk/top-pypi-packages, rebuilt monthly from PyPI's BigQuery data.
@@ -34,17 +36,28 @@ export class PopularLists {
   }
 
   /** scopes (without the @) of the most downloaded scoped packages */
-  npmScopes(): Promise<ReadonlySet<string>> {
-    return this.cached('npm-scopes', async () => {
+  async npmScopes(): Promise<ReadonlySet<string>> {
+    const { scopes, listed } = await this.npmTop();
+    // none means the file changed shape. an empty set would silently turn the check off
+    if (listed && !scopes.size) throw new HttpError('npm-high-impact list has no scopes (format changed?)');
+    return scopes;
+  }
+
+  /** the most downloaded npm packages: unscoped names, and the scopes of scoped ones */
+  npmTop(): Promise<{ names: ReadonlySet<string>; scopes: ReadonlySet<string>; listed: boolean }> {
+    return this.cached('npm-top', async () => {
       const res = await this.http.get(TOP_NPM);
-      if (res.status === 404) return new Set<string>(); // same as the other lists: no list, no hits
+      // same as the other lists: no list, no hits
+      if (res.status === 404) return { names: new Set<string>(), scopes: new Set<string>(), listed: false };
       if (res.status !== 200) throw new HttpError(`raw.githubusercontent.com returned ${res.status}`, res.status);
+      const names = new Set<string>();
       const scopes = new Set<string>();
-      for (const m of res.body.matchAll(/["']@([^"'/]+)\//g)) if (SAFE_NAME.test(m[1]!)) scopes.add(m[1]!);
-      // the real list has over a thousand. none means the file changed shape, and an empty set
-      // would quietly turn the check off
-      if (!scopes.size) throw new HttpError('npm-high-impact list has no scopes (format changed?)');
-      return scopes;
+      for (const [, n] of res.body.matchAll(/["']((?:@[^"'/\s,]+\/)?[^"'/\s,]+)["']/g)) {
+        const scope = /^@([^/]+)\//.exec(n!)?.[1];
+        if (scope) SAFE_NAME.test(scope) && scopes.add(scope);
+        else if (SAFE_NAME.test(n!)) names.add(n!);
+      }
+      return { names, scopes, listed: true };
     });
   }
 
@@ -59,9 +72,9 @@ export class PopularLists {
 
   private async pypi(): Promise<PopularIndex> {
     const j = await getJson<{ rows?: { project?: unknown; download_count?: unknown }[] }>(this.http, TOP_PYPI);
-    const counts = new Map<string, number>();
-    for (const r of j?.rows ?? []) add(counts, typeof r.project === 'string' ? normalizePypi(r.project) : '', r.download_count);
-    return { period: 'month', counts };
+    const index = { period: 'month' as const, counts: new Map<string, number>(), names: new Map<string, string>() };
+    for (const r of j?.rows ?? []) if (typeof r.project === 'string') add(index, normalizePypi(r.project), r.project, r.download_count);
+    return index;
   }
 
   private async cargo(): Promise<PopularIndex> {
@@ -70,15 +83,18 @@ export class PopularLists {
         getJson<{ crates?: { name: string; recent_downloads?: number | null }[] }>(this.http, `https://crates.io/api/v1/crates?sort=downloads&per_page=100&page=${i + 1}`),
       ),
     );
-    const counts = new Map<string, number>();
-    for (const c of pages.flatMap((p) => p?.crates ?? [])) add(counts, typeof c.name === 'string' ? normalizeCrate(c.name) : '', c.recent_downloads);
-    return { period: 'quarter', counts }; // crates.io "recent" = last 90 days
+    // crates.io "recent" = last 90 days
+    const index = { period: 'quarter' as const, counts: new Map<string, number>(), names: new Map<string, string>() };
+    for (const c of pages.flatMap((p) => p?.crates ?? [])) if (typeof c.name === 'string') add(index, normalizeCrate(c.name), c.name, c.recent_downloads);
+    return index;
   }
 }
 
 // these names end up in "did you mean X?" output that people and agents read, and the lists are
 // third-party data, so anything that isn't a plain package name is dropped
 const SAFE_NAME = /^[a-z0-9][a-z0-9._-]{0,99}$/;
-function add(counts: Map<string, number>, name: string, downloads: unknown) {
-  if (SAFE_NAME.test(name) && typeof downloads === 'number' && downloads > 0) counts.set(name, downloads);
+function add(index: { counts: Map<string, number>; names: Map<string, string> }, key: string, name: string, downloads: unknown) {
+  if (!SAFE_NAME.test(key) || !SAFE_NAME.test(name.toLowerCase()) || typeof downloads !== 'number' || downloads <= 0) return;
+  index.counts.set(key, downloads);
+  index.names.set(key, name);
 }

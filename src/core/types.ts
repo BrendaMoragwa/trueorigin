@@ -72,6 +72,8 @@ export interface Lookalike {
   downloads: Downloads;
   /** set when flagged for being new, not for the download gap (downloads can be botted, age can't) */
   subjectAgeDays?: number;
+  /** the look-alike is this name plus a number, published later */
+  successor?: boolean;
 }
 
 export type Backlink =

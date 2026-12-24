@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { HttpClient, HttpResult } from '../core/types.js';
 import type { Cache } from './cache.js';
 
@@ -26,6 +27,11 @@ export const ALLOWED_HOSTS: ReadonlySet<string> = new Set([
 // crates.io rejects requests without a descriptive user agent
 const USER_AGENT = 'trueorigin (+https://github.com/BrendaMoragwa/trueorigin)';
 
+// npm 429s big scans for a second or two. a long Retry-After (github) fails fast
+const RETRY_STATUS = new Set([429, 502, 503, 504]);
+const RETRY_DELAYS_MS = [500, 1500];
+const MAX_RETRY_AFTER_MS = 5000;
+
 const TTL_OK = 6 * 60 * 60 * 1000;
 const TTL_MISS = 30 * 60 * 1000;
 const MAX_REDIRECTS = 3;
@@ -39,6 +45,12 @@ export interface HttpOptions {
   maxBytes?: number;
   userAgent?: string;
   fetch?: typeof fetch;
+  /** waits before each retry of a 429 or 5xx. tests pass zeros */
+  retryDelaysMs?: readonly number[];
+}
+
+interface Fetched extends HttpResult {
+  retryAfterMs?: number;
 }
 
 export class HttpError extends Error {
@@ -76,14 +88,28 @@ export class FetchHttpClient implements HttpClient {
     const cached = await this.opts.cache?.get(url);
     if (cached) return cached;
 
-    const result = await this.fetchFollowing(new URL(url));
+    const result = await this.fetchRetrying(new URL(url));
     if (result.status === 200 || result.status === 404) {
       await this.opts.cache?.set(url, result, result.status === 200 ? TTL_OK : TTL_MISS);
     }
     return result;
   }
 
-  private async fetchFollowing(start: URL): Promise<HttpResult> {
+  private async fetchRetrying(url: URL): Promise<HttpResult> {
+    const delays = this.opts.retryDelaysMs ?? RETRY_DELAYS_MS;
+    for (let attempt = 0; ; attempt++) {
+      const { retryAfterMs, ...res } = await this.fetchFollowing(url);
+      const delay = delays[attempt];
+      if (!RETRY_STATUS.has(res.status) || delay === undefined) return res;
+      // jitter, so a burst doesn't retry in step
+      const wait = retryAfterMs ?? delay * (0.5 + Math.random());
+      if (wait > MAX_RETRY_AFTER_MS) return res;
+      await sleep(wait);
+    }
+  }
+
+
+  private async fetchFollowing(start: URL): Promise<Fetched> {
     let url = start;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       assertAllowed(url, this.opts.rdapHosts); // check every hop, not just the first url
@@ -98,7 +124,8 @@ export class FetchHttpClient implements HttpClient {
         url = new URL(location, url);
         continue;
       }
-      return { status: res.status, body: await readCapped(res, this.opts.maxBytes ?? 8 * 1024 * 1024) };
+      const retryAfterMs = RETRY_STATUS.has(res.status) ? retryAfter(res.headers.get('retry-after')) : undefined;
+      return { status: res.status, body: await readCapped(res, this.opts.maxBytes ?? 8 * 1024 * 1024), ...(retryAfterMs !== undefined && { retryAfterMs }) };
     }
     throw new HttpError(`Too many redirects: ${start.origin}${start.pathname}`);
   }
@@ -113,6 +140,13 @@ export class FetchHttpClient implements HttpClient {
     }
     return h;
   }
+}
+
+/** Retry-After as seconds or an http date, in ms */
+function retryAfter(header: string | null): number | undefined {
+  if (!header) return undefined;
+  const ms = /^\d+$/.test(header.trim()) ? Number(header) * 1000 : Date.parse(header) - Date.now();
+  return Number.isFinite(ms) ? Math.max(0, ms) : undefined;
 }
 
 async function readCapped(res: Response, maxBytes: number): Promise<string> {

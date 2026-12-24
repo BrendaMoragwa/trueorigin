@@ -49,7 +49,7 @@
     }
   },
   "mcpServers": {
-    "trueorigin": {
+    "check": {
       "command": "node",
       "args": [
         "${CLAUDE_PLUGIN_ROOT}/dist/cli/index.js",

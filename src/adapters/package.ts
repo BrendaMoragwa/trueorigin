@@ -62,6 +62,7 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
     const firstRelease = () => (age ??= this.registry.created ? soft(this.registry.created(pkg.name), 'package age lookup', null) : Promise.resolve(undefined));
 
     const neighbour = await this.judgeNeighbour(st, firstRelease);
+    const lookalike = neighbour.lookalike && (await this.successor(pkg.name, neighbour.lookalike, firstRelease, soft));
     const lookalikeUnchecked = st === STATS_FAILED || neighbour.unchecked;
     // popular packages skip this, so most dependency lists cost nothing extra
     const quiet = st !== STATS_FAILED && isQuiet(st.downloads) && !pkg.securityHolder && !pkg.versionMissing && !pkg.staging;
@@ -80,7 +81,7 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
       ...(signed === null && { provenanceUnresolved: true }),
       ...(pkg.attested && { provenanceClaimed: true }),
       backlink,
-      ...(neighbour.lookalike && { lookalike: neighbour.lookalike }),
+      ...(lookalike && { lookalike }),
       ...(lookalikeUnchecked && { lookalikeUnchecked: true }),
       ...(first && { firstPublished: first.toISOString(), ageDays: daysSince(first) }),
       ...(first === null && { ageUnchecked: true }),
@@ -116,6 +117,14 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
     if (!first) return { unchecked: true };
     const ageDays = daysSince(first);
     return ageDays < YOUNG_DAYS ? { lookalike: { ...st.nearGiant, subjectAgeDays: ageDays }, unchecked: false } : { unchecked: false };
+  }
+
+  // beautifulsoup -> beautifulsoup4: the old generation came first, a squat can only come after
+  private async successor(name: string, look: Lookalike, firstRelease: () => Promise<Date | undefined | null>, soft: ReturnType<typeof softly>): Promise<Lookalike> {
+    const created = this.registry.created?.bind(this.registry);
+    if (!created || !numberedAfter(look.name, name)) return look;
+    const [mine, theirs] = await Promise.all([firstRelease(), soft(created(look.name), 'package age lookup', null)]);
+    return mine && theirs && mine.getTime() < theirs.getTime() ? { ...look, successor: true } : look;
   }
 
   // the publisher can put any repo in its metadata, but only the repo owner controls what's in the repo
@@ -154,3 +163,7 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
 const daysSince = (d: Date) => Math.max(0, Math.floor((Date.now() - d.getTime()) / DAY));
 const NONE: Backlink = { status: 'none' };
 const inconclusive = (reason: string): Backlink => ({ status: 'inconclusive', reason });
+
+/** base plus a version number: beautifulsoup4, jinja2 */
+const numberedAfter = (next: string, base: string): boolean =>
+  next.length > base.length && next.toLowerCase().startsWith(base.toLowerCase()) && /^\d{1,2}$/.test(next.slice(base.length));

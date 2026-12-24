@@ -14,6 +14,8 @@ const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_SOURCES = 25;
 // a scan of a big monorepo shouldn't run into the client's tool timeout
 const MAX_SCAN = 300;
+// past this, official dependencies are just a count
+const MAX_LISTED = 60;
 const MAX_LINE = 1_000_000;
 
 const ANSWER: Record<Verdict['verdict'], string> = {
@@ -160,15 +162,17 @@ export class McpServer {
     }
 
     const { files, found, all, problems, official, failed } = report;
+    const listed = official.length <= MAX_LISTED ? official.map((r) => displayPurl(r.result.subject)) : undefined;
     const text = [
       `Scanned ${files.join(', ')}: ${found} ${found === 1 ? 'dependency' : 'dependencies'}${found > all.length ? `, checked the first ${all.length}` : ''}.`,
       ...problems.map((r) => `${summarize(r.result)}\nListed in ${r.files.join(', ')}`),
       ...failed.map((r) => `${r.input}: could not check (${r.error.message})`),
-      // the model only needs the problems spelled out; a long list of fine names is wasted context
-      ...(official.length ? [`OFFICIAL: ${official.length > 60 ? `${official.length} dependencies` : official.map((r) => displayPurl(r.result.subject)).join(', ')}`] : []),
+      ...(official.length ? [`OFFICIAL: ${listed ? listed.join(', ') : `${official.length} dependencies`}`] : []),
     ];
-    const results = all.map((r) => ('error' in r ? { input: r.input, files: r.files, error: r.error.message } : { ...r.result, files: r.files }));
-    return { content: [{ type: 'text', text: text.join('\n\n') }], structuredContent: { files, results } };
+    // full detail for problems only: 100 fine packages is ~80k chars
+    const results = [...problems.map((r) => ({ ...r.result, files: r.files })), ...failed.map((r) => ({ input: r.input, files: r.files, error: r.error.message }))];
+    const structuredContent = { files, found, checked: all.length, official: official.length, results, ...(listed && { officialSources: listed }) };
+    return { content: [{ type: 'text', text: text.join('\n\n') }], structuredContent };
   }
 }
 

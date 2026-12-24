@@ -41,6 +41,10 @@ function decidePackage(subject: Subject, f: PackageFacts): Decision {
   const lookPurl = look && purl(look.name);
   const addLookEv = () => {
     if (!look) return;
+    if (look.successor) {
+      ev.push({ check: 'lookalike', result: 'info', detail: `Came before ${q(look.name)} (${fmtDownloads(look.downloads)}), the name most projects use now` });
+      return;
+    }
     const age = look.subjectAgeDays === undefined ? '' : `, and this package is only ${look.subjectAgeDays} days old`;
     ev.push({ check: 'lookalike', result: 'warn', detail: `Name is close to popular package ${q(look.name)} (${fmtDownloads(look.downloads)})${age}` });
   };
@@ -123,6 +127,7 @@ function decidePackage(subject: Subject, f: PackageFacts): Decision {
     return f.provenanceUnresolved
       ? out('UNKNOWN', 'weak', "The signed build names a different repo, and GitHub couldn't be asked whether it's the same one renamed. Try again later.", ev)
       : out('SUSPICIOUS', 'moderate', 'Declared source and signed build source disagree.', ev);
+  if (look?.successor) return out('UNKNOWN', 'moderate', `An older package that came before ${q(look.name)}. Use ${q(look.name)} unless you need this one.`, ev, lookPurl);
   if (look) return out('SUSPICIOUS', linked ? 'moderate' : 'strong', `Possible typosquat of ${q(look.name)}.`, ev, lookPurl);
   // a brand-new upload shows a placeholder for a few minutes. typosquat checks above still apply.
   if (f.staging) {

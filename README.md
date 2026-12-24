@@ -139,15 +139,24 @@ This isn't a replacement for Google Safe Browsing and other blocklists. Those kn
 
 ### Claude Code plugin
 
-The quickest way. It sets up the hook and the MCP server below in one step:
+Installs the hook and the MCP server described below, for all your projects.
+
+From the VS Code extension:
+
+1. Type `/` in the chat box and pick Manage plugins.
+2. Under Marketplaces, add `BrendaMoragwa/trueorigin`.
+3. Under Plugins, open trueorigin and choose Install for you.
+4. Save the configuration. Leave "Ask before unconfirmed installs" off unless you want strict mode.
+
+From Claude Code in a terminal:
 
 ```
 /plugin install trueorigin --marketplace BrendaMoragwa/trueorigin
 ```
 
-Or from a terminal: `claude plugin install trueorigin --marketplace BrendaMoragwa/trueorigin`. On Claude Code older than 2.1.275, add the marketplace first with `/plugin marketplace add BrendaMoragwa/trueorigin`, then `/plugin install trueorigin@trueorigin`.
+From a shell, the same thing is `claude plugin install trueorigin --marketplace BrendaMoragwa/trueorigin`. Claude Code older than 2.1.275 needs the marketplace added first: `/plugin marketplace add BrendaMoragwa/trueorigin`, then `/plugin install trueorigin@trueorigin`.
 
-The plugin is the npm package itself, so it runs the same signed build as `npm i -g trueorigin`. It needs Node 20 or newer on your PATH. To turn on strict mode (see below), run `/plugin configure trueorigin@trueorigin`. To set up only one half, or to use another agent, follow the sections below instead.
+The plugin runs the published npm package, the same signed build you get from `npm i -g trueorigin`, so Node 20 or newer has to be on your PATH. Strict mode can be changed later in Manage plugins or with `/plugin configure trueorigin@trueorigin`. If you only want one of the two parts, or use a different agent, see the sections below.
 
 ### Claude Code hook
 

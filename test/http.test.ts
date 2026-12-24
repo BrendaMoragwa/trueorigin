@@ -46,3 +46,34 @@ describe('http hardening', () => {
     assert.equal(seen.length, 1);
   });
 });
+
+describe('http retries', () => {
+  const statuses = (...codes: number[]) => {
+    let i = 0;
+    return fakeFetch(() => new Response('{}', { status: codes[Math.min(i++, codes.length - 1)]! }));
+  };
+  const url = 'https://api.npmjs.org/downloads/point/last-week/a,b';
+
+  it('retries a 429 or 5xx, then returns the answer', async () => {
+    const { fn, seen } = statuses(429, 503, 200);
+    assert.equal((await new FetchHttpClient({ fetch: fn, retryDelaysMs: [0, 0] }).get(url)).status, 200);
+    assert.equal(seen.length, 3);
+  });
+
+  it('gives up after the last retry, and never retries a 404 or 403', async () => {
+    const busy = statuses(429);
+    assert.equal((await new FetchHttpClient({ fetch: busy.fn, retryDelaysMs: [0, 0] }).get(url)).status, 429);
+    assert.equal(busy.seen.length, 3);
+    for (const code of [404, 403]) {
+      const { fn, seen } = statuses(code);
+      await new FetchHttpClient({ fetch: fn, retryDelaysMs: [0, 0] }).get(url);
+      assert.equal(seen.length, 1, String(code));
+    }
+  });
+
+  it('fails fast when Retry-After asks for a long wait (github hourly limits)', async () => {
+    const { fn, seen } = fakeFetch(() => new Response('{}', { status: 429, headers: { 'retry-after': '3600' } }));
+    assert.equal((await new FetchHttpClient({ fetch: fn, retryDelaysMs: [0, 0] }).get(url)).status, 429);
+    assert.equal(seen.length, 1);
+  });
+});

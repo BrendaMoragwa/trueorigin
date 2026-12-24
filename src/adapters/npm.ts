@@ -3,7 +3,7 @@ import { neighbours, typoCandidates } from '../core/similarity.js';
 import type { HttpClient, RepoRef } from '../core/types.js';
 import { getJson } from './http.js';
 import type { PopularLists } from './popular.js';
-import { rankNeighbours, type PackageStats, type StatsSource } from './stats.js';
+import { NEAR_GIANT_RATIO, rankNeighbours, type PackageStats, type StatsSource } from './stats.js';
 
 const REGISTRY = 'https://registry.npmjs.org';
 const DOWNLOADS = 'https://api.npmjs.org/downloads/point/last-week';
@@ -12,6 +12,8 @@ export const BULK_LIMIT = 128; // max names per bulk downloads request
 // the biggest npm packages do a few hundred million a week, so nothing is even 10x bigger than a
 // package past this. skips the typo lookup for the very top dependencies.
 const SKIP_LOOKALIKE_ABOVE = 100_000_000;
+// npm-high-impact runs down to about 200k a week, so it has every package above this
+const TOP_LIST_FLOOR = 250_000;
 
 export const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
 const DIST_TAG = /^[a-z][\w.-]*$/i;
@@ -135,8 +137,17 @@ export class NpmStats implements StatsSource {
     const known = this.npm.known(name);
     if (known !== undefined && known >= SKIP_LOOKALIKE_ABOVE) return { downloads: { count: known, period: 'week' } };
 
-    const candidates = typoCandidates(name, BULK_LIMIT * 2 - 1);
+    const candidates = await this.candidates(name, known);
     return rankNeighbours(name, candidates, await this.npm.weeklyDownloads([name, ...candidates]));
+  }
+
+  // past the list floor, any look-alike (10x our downloads) is on the list. quiet packages ask about all
+  private async candidates(name: string, downloads: number | undefined): Promise<string[]> {
+    const all = typoCandidates(name, BULK_LIMIT * 2 - 1);
+    if (downloads === undefined || downloads * NEAR_GIANT_RATIO < TOP_LIST_FLOOR) return all;
+    const top = await this.popular.npmTop().catch(() => undefined);
+    // empty list: fall back to asking, never to "no look-alikes"
+    return top?.names.size ? neighbours(name, top.names, all) : all;
   }
 
   // only a scope's owner can publish in it, so nobody else can ship @types/nodee. what they can
