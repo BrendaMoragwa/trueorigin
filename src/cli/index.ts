@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { createTrueOrigin } from '../index.js';
+import type { TrueOrigin } from '../core/engine.js';
 import { exitCodeFor } from '../core/policy.js';
 import { InputError } from '../core/subject.js';
 import { claudeCodeHook, failureOutput, type HookInput } from '../integrations/claude-hook.js';
 import { INSTALLERS, toolName } from '../integrations/commands.js';
-import { McpServer, serveStdio } from '../integrations/mcp.js';
 import { c, formatVerdict } from './format.js';
-import { guardInstall } from './guard.js';
-import { scan } from './scan.js';
+
+// everything else loads per command, so the hook doesn't load the engine for every `ls`
+const engine = async (cache: boolean): Promise<TrueOrigin> => (await import('../index.js')).createTrueOrigin({ cache });
 
 const HELP = `trueorigin - check that a package or repo is the official source
 
@@ -71,7 +71,9 @@ Exit codes
 Environment
   GITHUB_TOKEN           raises GitHub API limits (60 -> 5000 req/h)
   TRUEORIGIN_MODE        set to "block" to make --block the default
-  TRUEORIGIN_HOOK_STRICT set to 1 to make the hook block when it can't check (default: let it through)`;
+  TRUEORIGIN_HOOK_STRICT set to 1 to make the hook ask you about anything it can't confirm (default: a note to Claude)`;
+
+const on = (v: string | undefined): boolean => v === '1' || v?.toLowerCase() === 'true';
 
 const version = (): string => {
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
@@ -95,13 +97,18 @@ async function main(argv: string[]): Promise<number> {
       return check(cmd, rest, { json: has('--json'), details: has('-d', '--details'), quiet: has('-q', '--quiet'), cache });
     case 'hook':
       if (rest[0] !== 'claude-code') break;
-      return hook({ strict: rest.includes('--strict') || process.env.TRUEORIGIN_HOOK_STRICT === '1', cache });
-    case 'mcp':
-      await serveStdio(new McpServer(createTrueOrigin({ cache }), version()));
+      // the plugin's "strict" setting reaches hooks as CLAUDE_PLUGIN_OPTION_STRICT
+      return hook({ strict: rest.includes('--strict') || on(process.env.TRUEORIGIN_HOOK_STRICT) || on(process.env.CLAUDE_PLUGIN_OPTION_STRICT), cache });
+    case 'mcp': {
+      const [{ McpServer, serveStdio }, e] = await Promise.all([import('../integrations/mcp.js'), engine(cache)]);
+      await serveStdio(new McpServer(e, version()));
       return 0;
-    default:
+    }
+    default: {
       if (!INSTALLERS.has(toolName(cmd))) break;
-      return guardInstall(createTrueOrigin({ cache }), [cmd, ...rest], has('--block') || process.env.TRUEORIGIN_MODE === 'block' ? 'block' : 'warn');
+      const [{ guardInstall }, e] = await Promise.all([import('./guard.js'), engine(cache)]);
+      return guardInstall(e, [cmd, ...rest], has('--block') || process.env.TRUEORIGIN_MODE === 'block' ? 'block' : 'warn');
+    }
   }
   process.stderr.write(`Unknown command: ${[cmd, ...rest.slice(0, 1)].join(' ')}\n\n${HELP}\n`);
   return 1;
@@ -113,7 +120,7 @@ async function hook(opts: { strict: boolean; cache: boolean }): Promise<number> 
   let out: string | undefined;
   try {
     const input = JSON.parse(await readStdin()) as HookInput;
-    out = await claudeCodeHook(() => createTrueOrigin({ cache: opts.cache }), input, opts);
+    out = await claudeCodeHook(() => engine(opts.cache), input, opts);
   } catch (e) {
     process.stderr.write(`trueorigin hook: ${e instanceof Error ? e.message : String(e)}\n`);
     out = failureOutput(e instanceof Error ? e.message : 'unexpected error', opts);
@@ -143,15 +150,15 @@ async function check(cmd: 'check' | 'scan', argv: string[], defaults: { json: bo
   });
   const fmt = { evidence: !(defaults.quiet || values.quiet), level: defaults.details || !!values.details };
   const json = defaults.json || !!values.json;
-  const engine = createTrueOrigin({ cache: defaults.cache && !values['no-cache'] });
-  if (cmd === 'scan') return scan(engine, positionals, { ...fmt, json, lockfiles: !!values.lockfile });
+  const e = await engine(defaults.cache && !values['no-cache']);
+  if (cmd === 'scan') return (await import('./scan.js')).scan(e, positionals, { ...fmt, json, lockfiles: !!values.lockfile });
 
   if (!positionals.length) {
     process.stderr.write('Usage: trueorigin check <name|url>...\n');
     return 1;
   }
 
-  const results = await engine.verifyMany(positionals, undefined, undefined, values.for ? { for: values.for } : {});
+  const results = await e.verifyMany(positionals, undefined, undefined, values.for ? { for: values.for } : {});
 
   let code = 0;
   const out: unknown[] = [];

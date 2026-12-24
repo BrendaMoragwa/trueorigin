@@ -30,11 +30,11 @@ Things trueorigin doesn't catch yet, so you know what you're relying on:
 
 - **Official isn't safe.** If a real maintainer's account or CI is hijacked, the package is still "official". Use a malware scanner too.
 - **Repojacking, partly.** Repo checks flag a repo that's younger than the latest release pointing to it. Package checks don't (it would cost a GitHub API call per package), and a takeover that happens within 30 days of a release isn't caught.
-- **Patient slopsquats.** A made-up name registered more than 30 days ago that has picked up 1,000+ weekly downloads is judged like any other package.
+- **Patient slopsquats.** A made-up name registered more than 30 days ago that has picked up 1,000+ weekly downloads is judged like any other package. With nothing tying it to a known project it comes back CAN'T CONFIRM, which the hook lets through with a note unless strict mode is on.
 - **Patient typosquats.** Downloads can be botted, so a typosquat that inflates its downloads *and* survives more than 180 days without being reported could pass. Star counts can be bought too, which is why stars alone never give a strong answer.
 - **Scoped npm names** are only compared against popular scopes, so a look-alike of a small scope isn't caught.
-- **Shell parsing is best effort.** Anything the hook can't read (aliases, `$(...)`, scripts that install things) passes through untouched rather than being blocked.
-- **The hook fails open** by default: if trueorigin can't check (offline, rate limited), the command runs, with a note to Claude. Set `TRUEORIGIN_HOOK_STRICT=1` to block instead.
+- **Shell parsing is best effort.** Anything the hook can't read (aliases, `$(...)`, scripts that install things) passes through untouched rather than being blocked. Dependency files changed from the shell (`echo ... >> requirements.txt`) aren't checked at the edit, only when something installs from them.
+- **The hook fails open** by default: if trueorigin can't check (offline, rate limited), the command runs, with a note to Claude. In strict mode (`TRUEORIGIN_HOOK_STRICT=1`, or the plugin's `strict` setting) you're asked first, the same as for anything it can't confirm.
 - **The local cache is trusted.** Anyone who can write to your cache folder can change results, but they could also change trueorigin itself.
 - **The data sources are trusted:** npm, PyPI, crates.io, NuGet, Maven Central, RubyGems, Packagist, GitHub, deps.dev and ecosyste.ms, plus two lists of popular packages ([top-pypi-packages](https://github.com/hugovk/top-pypi-packages), [npm-high-impact](https://github.com/wooorm/npm-high-impact)) used for typo checks. Website checks also use dns.google, IANA's RDAP bootstrap, the domain's own RDAP server and the Public Suffix List. Those see the domain you're checking, nothing else.
 - **A project's website field is trusted.** Whoever can edit it on the official repo already controls the repo.

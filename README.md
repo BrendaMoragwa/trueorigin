@@ -137,9 +137,21 @@ This isn't a replacement for Google Safe Browsing and other blocklists. Those kn
 
 ## With AI coding agents
 
+### Claude Code plugin
+
+The quickest way. It sets up the hook and the MCP server below in one step:
+
+```
+/plugin install trueorigin --marketplace BrendaMoragwa/trueorigin
+```
+
+Or from a terminal: `claude plugin install trueorigin --marketplace BrendaMoragwa/trueorigin`. On Claude Code older than 2.1.275, add the marketplace first with `/plugin marketplace add BrendaMoragwa/trueorigin`, then `/plugin install trueorigin@trueorigin`.
+
+The plugin is the npm package itself, so it runs the same signed build as `npm i -g trueorigin`. It needs Node 20 or newer on your PATH. To turn on strict mode (see below), run `/plugin configure trueorigin@trueorigin`. To set up only one half, or to use another agent, follow the sections below instead.
+
 ### Claude Code hook
 
-Checks every install or clone Claude Code is about to run (`npm`, `pnpm`, `yarn`, `bun`, `npx`, `pip` including `-r requirements.txt`, `uv`, `poetry`, `cargo`, `dotnet`, `git clone`, `gh repo clone`), plus install scripts piped into a shell (`curl -fsSL https://... | sh`, `irm https://... | iex`), and blocks fakes before they run. Claude gets told what the real package is and usually fixes the command itself.
+Checks every install or clone Claude Code is about to run (`npm`, `pnpm`, `yarn`, `bun`, `npx`, `pip` including `-r requirements.txt`, `uv`, `poetry`, `cargo`, `dotnet`, `git clone`, `gh repo clone`), plus install scripts piped into a shell (`curl -fsSL https://... | sh`, `irm https://... | iex`), and blocks fakes before they run. It also checks edits to dependency files (`package.json`, `requirements*.txt`, `pyproject.toml`, `Cargo.toml`, `.csproj`, `pom.xml`, `build.gradle`), so a fake package can't be written into one in the first place. Only the dependencies an edit adds are checked. Claude gets told what the real package is and usually fixes the command or the edit itself.
 
 Add this to `~/.claude/settings.json` (all projects) or `.claude/settings.json` (one project):
 
@@ -148,7 +160,7 @@ Add this to `~/.claude/settings.json` (all projects) or `.claude/settings.json` 
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell",
+        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit",
         "hooks": [{ "type": "command", "command": "trueorigin hook claude-code", "timeout": 60 }]
       }
     ]
@@ -156,14 +168,16 @@ Add this to `~/.claude/settings.json` (all projects) or `.claude/settings.json` 
 }
 ```
 
-Keep `PowerShell` in the matcher: on Windows, Claude Code usually runs commands through its PowerShell tool rather than Bash.
+Keep `PowerShell` in the matcher: on Windows, Claude Code usually runs commands through its PowerShell tool rather than Bash. `Write|Edit|MultiEdit` are the file edits.
 
 What it does:
 
-- not official / doesn't exist: the command is denied, with the reason and the official source
-- can't confirm: the command goes ahead, with a note for Claude
-- everything else, including commands that don't install anything: no output, so your normal permission settings apply. The hook never approves anything on its own.
-- if trueorigin itself can't check (offline, rate limited), the command goes ahead. Set `TRUEORIGIN_HOOK_STRICT=1` to block instead.
+- not official / doesn't exist: the command or edit is denied, with the reason and the official source
+- can't confirm: it goes ahead, with a note for Claude
+- if trueorigin itself can't check (offline, rate limited): it goes ahead, with a note for Claude
+- everything else, including commands that don't install anything and edits to other files: no output, so your normal permission settings apply. The hook never approves anything on its own.
+
+**Strict mode.** Set `TRUEORIGIN_HOOK_STRICT=1` (or turn on `strict` in the plugin settings) and anything trueorigin can't confirm, or couldn't check, needs your OK first: Claude Code shows its usual permission prompt with the reason. Fakes are still denied outright. This closes the gap where an attacker registers a name an AI made up and waits out the 30-day new-package window. The cost is a prompt for small packages that are real but have no repo or provenance to prove it.
 
 ### MCP server
 
@@ -267,7 +281,7 @@ Output follows a versioned schema (`schemaVersion: "1"`).
 ## Roadmap
 
 - RubyGems/Packagist package checks, GitLab and Codeberg sources
-- Claude Code plugin (one-step install, plus hooks on file writes and prompts), shell integration, pre-commit hook, GitHub Action
+- plugin hooks on file writes and prompts, shell integration, pre-commit hook, GitHub Action
 - public dataset of real vs. fake packages with accuracy numbers
 - HTTP API, Docker Hub, Hugging Face, VS Code Marketplace, n8n community nodes, browser extension
 

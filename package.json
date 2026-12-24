@@ -25,7 +25,10 @@
   },
   "files": [
     "dist",
-    "NOTICE"
+    "NOTICE",
+    ".claude-plugin/plugin.json",
+    ".claude-plugin/icon.png",
+    "hooks"
   ],
   "engines": {
     "node": ">=20"
@@ -35,7 +38,8 @@
     "test": "tsc -p tsconfig.test.json && node scripts/test.mjs",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "confusables": "node scripts/confusables.mjs",
-    "prepublishOnly": "npm test && npm run build"
+    "prepublishOnly": "npm test && npm run build",
+    "version": "node scripts/sync-plugin.mjs && git add .claude-plugin"
   },
   "keywords": [
     "supply-chain",
@@ -46,6 +50,7 @@
     "ai-agents",
     "mcp",
     "claude-code",
+    "claude-code-plugin",
     "npm",
     "pypi",
     "crates",

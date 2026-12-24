@@ -9,24 +9,17 @@ import { normalizePypi } from '../core/purl.js';
 import { parseSubject } from '../core/subject.js';
 import { pipSpecToInput, type InstallTargets } from './commands.js';
 import { isLockfile, lockfileDeps } from './lockfiles.js';
+import { DOTNET_PROJECT, isManifest, REQUIREMENTS } from './manifest-names.js';
 import { depToInput } from './npm-args.js';
 import { inlineTable, tomlEntries, tomlString, tomlStrings } from './toml.js';
 
 const MAX_BYTES = 1024 * 1024;
 // lockfiles of big apps run to several MB
 const MAX_LOCK_BYTES = 32 * 1024 * 1024;
-const REQUIREMENTS = /^requirements[\w.-]*\.(?:txt|in)$/i;
-const DOTNET_PROJECT = /\.(?:cs|fs|vb)proj$/i;
-const FIXED = new Set(['package.json', 'pyproject.toml', 'Cargo.toml', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'libs.versions.toml', 'packages.config', 'Directory.Packages.props']);
 // gradle keeps its version catalog one level down
 const NESTED = ['gradle/libs.versions.toml'];
 const DEP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'] as const;
 const LISTED = 'package.json, requirements*.txt, pyproject.toml, Cargo.toml, *.csproj, packages.config, pom.xml or build.gradle';
-
-export const isManifest = (file: string): boolean => {
-  const name = basename(file);
-  return FIXED.has(name) || REQUIREMENTS.test(name) || DOTNET_PROJECT.test(name);
-};
 
 export interface Dependency {
   input: string;
@@ -97,6 +90,9 @@ function preferPinned(deps: Dependency[]): Dependency[] {
   return [...out.filter(direct), ...out.filter((d) => !direct(d))];
 }
 
+/** one package whatever its version or spelling (Flask, flask==3.0), for comparing dependency lists */
+export const dependencyKey = (input: string): string => identity(input)?.key ?? input;
+
 function identity(input: string): { key: string; pinned: boolean } | undefined {
   try {
     const s = parseSubject(input);
@@ -109,10 +105,15 @@ function identity(input: string): { key: string; pinned: boolean } | undefined {
 export async function dependenciesOf(file: string, root = dirname(file)): Promise<string[]> {
   const name = basename(file);
   if (REQUIREMENTS.test(name)) return requirementsInputs(file, root);
-  const lock = isLockfile(name);
-  const text = await readText(file, lock ? MAX_LOCK_BYTES : MAX_BYTES);
-  if (text === undefined) return [];
-  if (lock) return lockfileDeps(name, text);
+  const text = await readText(file, isLockfile(name) ? MAX_LOCK_BYTES : MAX_BYTES);
+  return text === undefined ? [] : dependenciesIn(file, text, root);
+}
+
+/** the same for a file's text, such as what an edit would leave in it. -r includes still come from disk. */
+export async function dependenciesIn(file: string, text: string, root = dirname(file)): Promise<string[]> {
+  const name = basename(file);
+  if (REQUIREMENTS.test(name)) return requirementsIn(resolve(file), text, root, new Set([resolve(file)]));
+  if (isLockfile(name)) return lockfileDeps(name, text);
   if (name === 'package.json') return packageJsonDeps(text);
   if (name === 'pyproject.toml') return pyprojectDeps(text);
   if (name === 'Cargo.toml') return cargoDeps(text);
@@ -162,8 +163,10 @@ export async function requirementsInputs(file: string, root = dirname(file), see
   if (seen.has(path) || seen.size >= 20) return []; // include loops, or a silly amount of nesting
   seen.add(path);
   const text = await readText(path);
-  if (text === undefined) return [];
+  return text === undefined ? [] : requirementsIn(path, text, root, seen);
+}
 
+async function requirementsIn(path: string, text: string, root: string, seen: Set<string>): Promise<string[]> {
   const out: string[] = [];
   for (const line of requirementLines(text)) {
     const include = /^(?:-r|--requirement)(?:\s*=\s*|\s+)(\S+)$/.exec(line)?.[1];
@@ -317,7 +320,7 @@ function mavenInput(group: string, artifact: string, version: string | undefined
   return pinned('maven:', `${group}:${artifact}`, version && /^[\w][\w.-]*$/.test(version) ? version : undefined);
 }
 
-async function readText(file: string, max = MAX_BYTES): Promise<string | undefined> {
+export async function readText(file: string, max = MAX_BYTES): Promise<string | undefined> {
   try {
     if ((await stat(file)).size > max) return undefined;
     return await readFile(file, 'utf8');

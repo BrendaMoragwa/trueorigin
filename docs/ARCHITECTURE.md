@@ -24,13 +24,19 @@ src/
   integrations/
     commands.ts    what a shell command would install, clone or run (npm, pip, cargo, git, curl | sh, ...), for the hook and the install wrapper
     manifests.ts   dependency files for `scan` and the hook: package.json, requirements, pyproject, Cargo.toml, .csproj, pom.xml, gradle
+    manifest-names.ts  which names count as dependency files (light, so the hook can skip other edits without the parsers)
+    edits.ts       what a Write or Edit adds to a dependency file
     lockfiles.ts   npm, yarn, pnpm, bun, Cargo, poetry, uv, Pipfile, NuGet and gradle lockfiles
     toml.ts        just enough toml for those files
     project-scan.ts  the scan itself (collect, check, sort worst first), shared by the cli and mcp
-    claude-hook.ts Claude Code PreToolUse hook
+    claude-hook.ts Claude Code PreToolUse hook: shell commands and dependency file edits. deny fakes; for the
+                   unconfirmed, a note for Claude, or the user's permission prompt in strict mode
     mcp.ts         MCP server over stdio, no sdk
   cli/        `check`, `scan`, the install wrapper (`trueorigin pip install ...`), `hook` and `mcp` entry points
   index.ts    wires adapters into the engine
+.claude-plugin/  plugin.json and marketplace.json. the plugin is the npm package itself (an npm source pinned to
+                 the release), so hooks/hooks.json and the mcp server run the shipped dist/cli. `npm version` keeps
+                 both versions in step (scripts/sync-plugin.mjs), and test/plugin.test.ts checks they agree
 ```
 
 Flow: `parseSubject(input)` -> `adapter.collect(subject)` gives `Facts` -> `decide(subject, facts)` gives the verdict. `verifyMany` lets adapters `prefetch` shared data for a batch first.

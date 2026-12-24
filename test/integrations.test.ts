@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, it } from 'node:test';
 import { claudeCodeHook, failureOutput } from '../src/integrations/claude-hook.js';
+import { applyEdit } from '../src/integrations/edits.js';
 import { McpServer, serveStdio } from '../src/integrations/mcp.js';
 import { createTrueOrigin } from '../src/index.js';
 import { FakeHttp, manifest, router } from './helpers.js';
@@ -51,12 +52,22 @@ describe('claude code hook', () => {
     assert.match(out!.additionalContext!, /npm:mystery: no evidence it is the official source/);
   });
 
-  it('fails open by default and closed in strict mode', async () => {
+  it('fails open by default, and asks the user in strict mode', async () => {
     const offline = engine(() => 503);
     assert.match(parse(await claudeCodeHook(() => offline, bash('npm i axios')))!.additionalContext!, /could not verify/);
-    assert.equal(parse(await claudeCodeHook(() => offline, bash('npm i axios'), { strict: true }))?.permissionDecision, 'deny');
+    assert.equal(parse(await claudeCodeHook(() => offline, bash('npm i axios'), { strict: true }))?.permissionDecision, 'ask');
     assert.equal(failureOutput('boom', {}), undefined);
-    assert.equal(parse(failureOutput('boom', { strict: true }))?.permissionDecision, 'deny');
+    assert.equal(parse(failureOutput('boom', { strict: true }))?.permissionDecision, 'ask');
+  });
+
+  it('in strict mode asks the user about what it cannot confirm, and still denies fakes', async () => {
+    const ask = parse(await claudeCodeHook(engine, bash('npm i axios mystery'), { strict: true }));
+    assert.equal(ask?.permissionDecision, 'ask');
+    assert.match(ask!.permissionDecisionReason!, /^- npm:mystery: no evidence/m);
+    assert.doesNotMatch(ask!.permissionDecisionReason!, /npm:axios:/);
+    // a fake in the same command wins: deny beats ask
+    assert.equal(parse(await claudeCodeHook(engine, bash('npm i mystery axois'), { strict: true }))?.permissionDecision, 'deny');
+    assert.equal(await claudeCodeHook(engine, bash('npm i axios'), { strict: true }), undefined);
   });
 
   it('even strict mode does not block over redirections or junk tokens', async () => {
@@ -163,5 +174,85 @@ describe('mcp scan_project', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('claude code hook on file edits', () => {
+  const dir = async (files: Record<string, string> = {}) => {
+    const d = await mkdtemp(join(tmpdir(), 'trueorigin-edit-'));
+    for (const [name, text] of Object.entries(files)) await writeFile(join(d, name), text);
+    return d;
+  };
+  const tool = (tool_name: string, tool_input: Record<string, unknown>) => ({ hook_event_name: 'PreToolUse', tool_name, tool_input });
+  const pkg = (deps: Record<string, string>) => JSON.stringify({ name: 'app', dependencies: deps }, null, 2);
+
+  it('denies writing a package.json that lists a fake', async () => {
+    const d = await dir();
+    try {
+      const out = parse(await claudeCodeHook(engine, tool('Write', { file_path: join(d, 'package.json'), content: pkg({ axios: '^1.7.0', axois: '^1.0.0' }) })));
+      assert.equal(out?.permissionDecision, 'deny');
+      assert.match(out!.permissionDecisionReason!, /^trueorigin blocked this edit because it adds a dependency/);
+      assert.match(out!.permissionDecisionReason!, /npm:axois/);
+    } finally {
+      await rm(d, { recursive: true, force: true });
+    }
+  });
+
+  it('checks only what an edit adds, not what the file already had', async () => {
+    const d = await dir({ 'package.json': pkg({ axios: '^1.7.0', mystery: '1.0.0' }) });
+    const file_path = join(d, 'package.json');
+    try {
+      let built = 0;
+      const counted = () => (built++, engine());
+      // a version bump and an unrelated edit add nothing, so no lookup at all
+      assert.equal(await claudeCodeHook(counted, tool('Edit', { file_path, old_string: '"^1.7.0"', new_string: '"^1.8.0"' })), undefined);
+      assert.equal(await claudeCodeHook(counted, tool('Edit', { file_path, old_string: '"app"', new_string: '"app2"' })), undefined);
+      assert.equal(built, 0);
+      // mystery was already there and can't be confirmed; only the new axois is reported
+      const out = parse(await claudeCodeHook(engine, tool('Edit', { file_path, old_string: '"axios": "^1.7.0"', new_string: '"axios": "^1.7.0",\n    "axois": "^1.0.0"' })));
+      assert.equal(out?.permissionDecision, 'deny');
+      assert.doesNotMatch(out!.permissionDecisionReason!, /mystery/);
+    } finally {
+      await rm(d, { recursive: true, force: true });
+    }
+  });
+
+  it('checks requirements files and MultiEdit, and leaves other files alone', async () => {
+    const d = await dir({ 'requirements.txt': 'requests==2.32.0\n' });
+    try {
+      const reqs = parse(await claudeCodeHook(engine, tool('MultiEdit', { file_path: join(d, 'requirements.txt'), edits: [{ old_string: 'requests==2.32.0', new_string: 'requests==2.32.0\nmystery' }] })));
+      // a made-up name that isn't on pypi at all
+      assert.equal(reqs?.permissionDecision, 'deny');
+      assert.match(reqs!.permissionDecisionReason!, /pypi:mystery/);
+      assert.doesNotMatch(reqs!.permissionDecisionReason!, /requests/);
+      let built = 0;
+      assert.equal(await claudeCodeHook(() => (built++, engine()), tool('Write', { file_path: join(d, 'index.ts'), content: 'import "axois";' })), undefined);
+      assert.equal(built, 0);
+    } finally {
+      await rm(d, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('applyEdit', () => {
+  it('replaces the first match, or all of them', () => {
+    assert.equal(applyEdit('Edit', { old_string: 'a', new_string: 'b' }, 'a a'), 'b a');
+    assert.equal(applyEdit('Edit', { old_string: 'a', new_string: 'b', replace_all: true }, 'a a'), 'b b');
+  });
+
+  it('keeps $ patterns in the new text literal', () => {
+    assert.equal(applyEdit('Edit', { old_string: 'x', new_string: "$& $' $1" }, 'x'), "$& $' $1");
+  });
+
+  it('matches across CRLF line endings', () => {
+    assert.equal(applyEdit('Edit', { old_string: 'a\nb', new_string: 'c' }, 'a\r\nb'), 'c');
+  });
+
+  it('gives up when claude code would reject the edit', () => {
+    assert.equal(applyEdit('Edit', { old_string: 'missing', new_string: 'x' }, 'text'), undefined);
+    assert.equal(applyEdit('Edit', { old_string: '', new_string: 'x' }, 'text'), undefined);
+    assert.equal(applyEdit('Edit', { old_string: '', new_string: 'new file' }, ''), 'new file');
+    assert.equal(applyEdit('MultiEdit', { edits: [{ old_string: 'a', new_string: 'b' }, { old_string: 'zzz', new_string: 'c' }] }, 'a'), undefined);
+    assert.equal(applyEdit('Write', { content: 42 }, ''), undefined);
   });
 });

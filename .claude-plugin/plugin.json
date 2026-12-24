@@ -1,0 +1,60 @@
+{
+  "name": "trueorigin",
+  "version": "0.3.0",
+  "description": "Blocks installs, clones and install scripts that aren't from the official source, and gives Claude tools to check a package, repo or website first.",
+  "author": {
+    "name": "Brenda Moragwa Ondieki",
+    "url": "https://github.com/BrendaMoragwa"
+  },
+  "homepage": "https://github.com/BrendaMoragwa/trueorigin#readme",
+  "repository": "https://github.com/BrendaMoragwa/trueorigin",
+  "license": "Apache-2.0",
+  "keywords": [
+    "security",
+    "supply-chain",
+    "typosquatting",
+    "slopsquatting",
+    "phishing",
+    "npm",
+    "pypi"
+  ],
+  "icon": "./.claude-plugin/icon.png",
+  "network": {
+    "hosts": [
+      "registry.npmjs.org",
+      "api.npmjs.org",
+      "api.deps.dev",
+      "api.github.com",
+      "raw.githubusercontent.com",
+      "pypi.org",
+      "crates.io",
+      "rubygems.org",
+      "repo.packagist.org",
+      "api.nuget.org",
+      "azuresearch-usnc.nuget.org",
+      "repo1.maven.org",
+      "packages.ecosyste.ms",
+      "hugovk.dev",
+      "dns.google",
+      "data.iana.org",
+      "publicsuffix.org"
+    ]
+  },
+  "userConfig": {
+    "strict": {
+      "type": "boolean",
+      "title": "Ask before unconfirmed installs",
+      "description": "Off: installs trueorigin can't confirm go ahead, with a note to Claude. On: you're asked first, including when trueorigin can't reach its sources. Fakes are blocked either way.",
+      "default": false
+    }
+  },
+  "mcpServers": {
+    "trueorigin": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/dist/cli/index.js",
+        "mcp"
+      ]
+    }
+  }
+}
