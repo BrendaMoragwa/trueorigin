@@ -1,39 +1,50 @@
-// the claude code plugin is the npm package itself, so its manifests have to agree with package.json
+// plugin/ is what the claude directory installs: https://claude.com/docs/plugins/pre-submission-checklist
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import { ALLOWED_HOSTS } from '../src/adapters/http.js';
 
 // compiled to .test-build/test, two levels below the repo root
-const root = new URL('../../', import.meta.url);
-const json = (path: string) => JSON.parse(readFileSync(new URL(path, root), 'utf8'));
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const dir = join(root, 'plugin');
+const text = (path: string) => readFileSync(join(root, path), 'utf8');
+const json = (path: string) => JSON.parse(text(path));
 
 const pkg = json('package.json');
-const plugin = json('.claude-plugin/plugin.json');
+const plugin = json('plugin/.claude-plugin/plugin.json');
 const market = json('.claude-plugin/marketplace.json');
-const hooks = json('hooks/hooks.json');
+const hooks = json('plugin/hooks/hooks.json');
+const cli = '${CLAUDE_PLUGIN_ROOT}/dist/cli/index.js';
 
-const ROOT = '${CLAUDE_PLUGIN_ROOT}/';
-const shipped = (path: string) => pkg.files.some((f: string) => path === f || path.startsWith(`${f}/`));
+const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : [join(d, e.name)]));
 
 describe('claude code plugin', () => {
-  it('is versioned with the package, and the marketplace pins that exact release', () => {
+  it('is versioned with the package, and the marketplace installs this folder', () => {
     assert.equal(plugin.name, pkg.name);
     assert.equal(plugin.version, pkg.version);
-    const entry = market.plugins.find((p: { name: string }) => p.name === pkg.name);
-    assert.deepEqual(entry.source, { source: 'npm', package: pkg.name, version: pkg.version });
+    assert.equal(json('plugin/package.json').version, pkg.version); // what `--version` prints
+    assert.equal(json('plugin/package.json').type, 'module');
+    assert.equal(market.plugins.find((p: { name: string }) => p.name === pkg.name).source, './plugin');
   });
 
-  it('declares exactly the hosts the http client allows', () => {
-    assert.deepEqual([...plugin.network.hosts].sort(), [...ALLOWED_HOSTS].sort());
-  });
-
-  it('runs the hook and the mcp server from the cli the package ships', () => {
-    const bin = `${ROOT}${pkg.bin.trueorigin}`;
+  it('runs the hook and the mcp server from a file inside the plugin, with plain arguments', () => {
     const [pre] = hooks.hooks.PreToolUse;
     assert.equal(pre.matcher, 'Bash|PowerShell|Write|Edit|MultiEdit'); // windows runs commands through PowerShell
-    assert.deepEqual(pre.hooks.map((h: { command: string; args: string[] }) => [h.command, ...h.args]), [['node', bin, 'hook', 'claude-code']]);
-    assert.deepEqual(plugin.mcpServers.check, { command: 'node', args: [bin, 'mcp'] });
+    assert.deepEqual(pre.hooks.map((h: { command: string; args: string[] }) => [h.command, ...h.args]), [['node', cli, 'hook', 'claude-code']]);
+    assert.deepEqual(plugin.mcpServers.check, { command: 'node', args: [cli, 'mcp'] });
+    assert.ok(existsSync(join(dir, 'dist/cli/index.js')), 'run `npm run build:plugin`');
+  });
+
+  it('declares, and documents, exactly the hosts the http client allows', () => {
+    assert.deepEqual([...plugin.network.hosts].sort(), [...ALLOWED_HOSTS].sort());
+    const readme = text('plugin/README.md');
+    const privacy = text('PRIVACY.md');
+    for (const host of ALLOWED_HOSTS) {
+      assert.ok(readme.includes(`\`${host}\``), `plugin/README.md doesn't list ${host}`);
+      assert.ok(privacy.includes(`\`${host}\``), `PRIVACY.md doesn't list ${host}`);
+    }
   });
 
   it('has a strict setting, which reaches the hook as CLAUDE_PLUGIN_OPTION_STRICT', () => {
@@ -41,9 +52,17 @@ describe('claude code plugin', () => {
     assert.equal(plugin.userConfig.strict.default, false);
   });
 
-  it('ships every file the plugin points at', () => {
-    for (const path of ['.claude-plugin/plugin.json', 'hooks/hooks.json', plugin.icon.replace(/^\.\//, ''), pkg.bin.trueorigin]) {
-      assert.ok(shipped(path), `${path} is not in package.json "files"`);
+  it('meets the directory limits: readable code, no installs, small text files', () => {
+    const all = files(dir);
+    assert.ok(all.length <= 512);
+    for (const f of all) {
+      const rel = f.slice(dir.length + 1).replace(/\\/g, '/');
+      assert.ok(statSync(f).size < 256 * 1024, `${rel} is over 256 KiB`);
+      assert.doesNotMatch(rel, /(^|\/)(node_modules|package-lock\.json|bun\.lockb?|npm-shrinkwrap\.json)$|\.map$/, `${rel} isn't allowed`);
     }
+    // the readme has to say what the plugin runs, sends and fetches, in at least 40 words
+    assert.ok(text('plugin/README.md').replace(/```[\s\S]*?```/g, '').split(/\s+/).length >= 40);
+    assert.ok(existsSync(join(dir, 'LICENSE')));
+    assert.ok(plugin.privacyPolicyUrl && plugin.supportUrl);
   });
 });

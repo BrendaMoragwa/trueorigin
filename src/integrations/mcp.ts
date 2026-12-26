@@ -31,7 +31,7 @@ const TOOL = {
   name: 'verify_source',
   title: 'Verify official source',
   description:
-    'Checks whether packages, GitHub repos or websites are the official source, before you install, recommend, clone or download from them. ' +
+    'Checks whether packages, GitHub repos or websites are the official source, before you install, add, clone or download from them. ' +
     'Catches typosquats, made-up package names and domains, made-up versions, forks, copies and look-alike sites, and says what the real one is. ' +
     'Accepts npm names (axios, @scope/pkg@1.2.3), pypi:name==version, cargo:name@version, nuget:Name@version, maven:group:artifact@version, GitHub URLs and other https:// URLs.',
   inputSchema: {
@@ -51,7 +51,7 @@ const TOOL = {
     },
     required: ['sources'],
   },
-  annotations: { readOnlyHint: true, openWorldHint: true },
+  annotations: { title: 'Verify official source', readOnlyHint: true, destructiveHint: false, openWorldHint: true },
 };
 
 const SCAN_TOOL = {
@@ -67,13 +67,14 @@ const SCAN_TOOL = {
       lockfiles: { type: 'boolean', description: 'Also read lockfiles, which list every package an install pulls in. Slower.' },
     },
   },
-  annotations: { readOnlyHint: true, openWorldHint: true },
+  annotations: { title: 'Scan project dependencies', readOnlyHint: true, destructiveHint: false, openWorldHint: true },
 };
 
+// exactly when to call it: the directory policy bans steering claude into extra calls
 const INSTRUCTIONS =
-  'Before adding a dependency, suggesting a package, cloning a repo, or downloading from or linking to a website, call verify_source with it. ' +
-  'If the answer is NOT OFFICIAL or DOESN\'T EXIST, use the official source it gives instead. ' +
-  'To check a whole project, call scan_project.';
+  'Call verify_source before installing a package, adding a dependency, cloning a repo, or downloading software from a website. ' +
+  'If the answer is NOT OFFICIAL or DOESN\'T EXIST, tell the user and use the official source it gives instead. ' +
+  'When the user asks to check a whole project, call scan_project.';
 
 type Id = string | number | null;
 interface Request {

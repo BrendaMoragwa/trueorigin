@@ -10,11 +10,7 @@
       "name": "trueorigin",
       "description": "Blocks installs, clones and install scripts that aren't from the official source, and gives Claude tools to check a package, repo or website first.",
       "category": "security",
-      "source": {
-        "source": "npm",
-        "package": "trueorigin",
-        "version": "0.4.1"
-      }
+      "source": "./plugin"
     }
   ]
 }

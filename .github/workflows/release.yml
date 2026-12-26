@@ -38,6 +38,15 @@ jobs:
             echo "tag $GITHUB_REF_NAME doesn't match package.json ($version)"
             exit 1
           fi
+      # the directory installs plugin/ from the repo, so a release's copy must match its source
+      - name: committed plugin matches the build
+        run: |
+          npm run build:plugin
+          if [ -n "$(git status --porcelain -- plugin)" ]; then
+            git status --short -- plugin
+            echo "plugin/ is out of date: run npm run build:plugin and commit the result"
+            exit 1
+          fi
       # done explicitly rather than through prepublishOnly, so the tarball is always built
       - run: npm test
       - run: npm run build

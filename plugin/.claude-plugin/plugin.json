@@ -19,6 +19,9 @@
     "pypi"
   ],
   "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/BrendaMoragwa/trueorigin#readme",
+  "supportUrl": "https://github.com/BrendaMoragwa/trueorigin/issues",
+  "privacyPolicyUrl": "https://github.com/BrendaMoragwa/trueorigin/blob/main/PRIVACY.md",
   "network": {
     "hosts": [
       "registry.npmjs.org",

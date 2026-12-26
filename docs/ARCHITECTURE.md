@@ -34,9 +34,11 @@ src/
     mcp.ts         MCP server over stdio, no sdk
   cli/        `check`, `scan`, the install wrapper (`trueorigin pip install ...`), `hook` and `mcp` entry points
   index.ts    wires adapters into the engine
-.claude-plugin/  plugin.json and marketplace.json. the plugin is the npm package itself (an npm source pinned to
-                 the release), so hooks/hooks.json and the mcp server run the shipped dist/cli. `npm version` keeps
-                 both versions in step (scripts/sync-plugin.mjs), and test/plugin.test.ts checks they agree
+plugin/      the claude code plugin, built by `npm run build:plugin` (scripts/build-plugin.mjs) and committed,
+             because the claude directory installs straight from the repo. readable compiled js, no bundle and no
+             source maps, so the directory's scan can read it. `npm version` rebuilds it, a release fails if it's stale,
+             and test/plugin.test.ts checks it against the directory's rules
+.claude-plugin/marketplace.json  the self-hosted marketplace, pointing at plugin/
 ```
 
 Flow: `parseSubject(input)` -> `adapter.collect(subject)` gives `Facts` -> `decide(subject, facts)` gives the verdict. `verifyMany` lets adapters `prefetch` shared data for a batch first.

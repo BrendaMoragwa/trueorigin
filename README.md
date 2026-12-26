@@ -156,7 +156,7 @@ From Claude Code in a terminal:
 
 From a shell, the same thing is `claude plugin install trueorigin --marketplace BrendaMoragwa/trueorigin`. Claude Code older than 2.1.275 needs the marketplace added first: `/plugin marketplace add BrendaMoragwa/trueorigin`, then `/plugin install trueorigin@trueorigin`.
 
-The plugin runs the published npm package, the same signed build you get from `npm i -g trueorigin`, so Node 20 or newer has to be on your PATH. Strict mode can be changed later in Manage plugins or with `/plugin configure trueorigin@trueorigin`. If you only want one of the two parts, or use a different agent, see the sections below.
+The plugin runs the same code as the npm package, built from the same release into the repo's `plugin/` folder, so Node 20 or newer has to be on your PATH. What it reads, sends and keeps is listed in [plugin/README.md](plugin/README.md) and [PRIVACY.md](PRIVACY.md). Strict mode can be changed later in Manage plugins or with `/plugin configure trueorigin@trueorigin`. If you only want one of the two parts, or use a different agent, see the sections below.
 
 ### Claude Code hook
 

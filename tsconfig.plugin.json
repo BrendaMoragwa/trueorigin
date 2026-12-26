@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "plugin/dist",
+    "declaration": false,
+    "sourceMap": false,
+    "newLine": "lf"
+  }
+}
