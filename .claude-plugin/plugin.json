@@ -1,6 +1,6 @@
 {
   "name": "trueorigin",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Blocks installs, clones and install scripts that aren't from the official source, and gives Claude tools to check a package, repo or website first.",
   "author": {
     "name": "Brenda Moragwa Ondieki",
