@@ -1,0 +1,107 @@
+import { parseRepoUrl, repoSlug } from './repo.js';
+export class InputError extends Error {
+    name = 'InputError';
+}
+// case-insensitive on purpose: old packages like JSONStream still have uppercase names
+const NAME = {
+    npm: /^(?:@[a-z0-9][\w.~-]*\/)?[a-z0-9~][\w.~-]*$/i,
+    pypi: /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/i,
+    cargo: /^[a-z][a-z0-9_-]{0,63}$/i,
+    nuget: /^\w[\w.-]{0,99}$/,
+    // group:artifact
+    maven: /^\w[\w.-]*:\w[\w.-]*$/,
+};
+const CODE_HOSTS = new Set(['gitlab.com', 'bitbucket.org', 'codeberg.org', 'gitea.com', 'git.sr.ht', 'sourceforge.net']);
+/** is `name` a valid package name for this registry? anything else from untrusted data gets dropped */
+export function validName(ecosystem, name) {
+    return name.length <= 214 && NAME[ecosystem].test(name);
+}
+const PREFIX = {
+    npm: 'npm',
+    pypi: 'pypi',
+    pip: 'pypi',
+    cargo: 'cargo',
+    crates: 'cargo',
+    crate: 'cargo',
+    nuget: 'nuget',
+    dotnet: 'nuget',
+    maven: 'maven',
+    mvn: 'maven',
+};
+/** name[@version], npm:/pypi:/cargo:/nuget:/maven: prefixes, purls, github urls, github:owner/repo, site urls */
+export function parseSubject(raw) {
+    const input = raw.trim();
+    if (!input)
+        throw new InputError('Empty input');
+    if (input.startsWith('pkg:'))
+        return fromPurl(input);
+    if (/github\.com[:/]/i.test(input) || input.startsWith('github:')) {
+        const repo = parseRepoUrl(input);
+        if (!repo)
+            throw new InputError(`Not a valid GitHub repository: ${input}`);
+        return { ecosystem: 'github', name: repoSlug(repo), input };
+    }
+    const url = /^([a-z][a-z0-9+.-]*):\/\/(?:[^@/]+@)?([^/:?#]+)/i.exec(input);
+    if (url) {
+        if (!/^https?$/i.test(url[1]))
+            throw new InputError(`Only https:// sites can be checked: ${input}`);
+        return fromHost(url[2], input);
+    }
+    // a bare pytorch.org stays an npm name (npm allows dots), so sites need a url or site:
+    const site = /^site:(.+)$/i.exec(input);
+    if (site)
+        return fromHost(site[1].split(/[/?#]/)[0], input);
+    const prefix = /^([a-z]+):(.+)$/i.exec(input);
+    const eco = prefix && PREFIX[prefix[1].toLowerCase()];
+    if (prefix && !eco)
+        throw new InputError(`Unknown ecosystem "${prefix[1]}". Use npm:, pypi:, cargo:, nuget:, maven: or site:`);
+    return fromSpec(eco ?? 'npm', eco ? prefix[2] : input, input);
+}
+// only public names: we never fetch the site, but an ip or intranet name has nothing to check against
+const PRIVATE_HOST = /^(?:\d+(?:\.\d+){3}|\[.*\])$|^localhost$|\.(?:local|localhost|internal|lan|home|test|example|invalid)$/;
+function fromHost(raw, input) {
+    let host;
+    try {
+        host = new URL(`https://${raw}`).hostname.replace(/\.$/, ''); // punycode, lowercase
+    }
+    catch {
+        throw new InputError(`Not a valid domain: ${input}`);
+    }
+    if (CODE_HOSTS.has(host.replace(/^www\./, '')))
+        throw new InputError(`Only GitHub repos can be checked right now, ${host} isn't supported yet: ${input}`);
+    if (!host.includes('.') || PRIVATE_HOST.test(host))
+        throw new InputError(`Only public domain names can be checked: ${input}`);
+    return { ecosystem: 'site', name: host, input };
+}
+function fromSpec(ecosystem, spec, input) {
+    const [name, version] = splitVersion(ecosystem, spec);
+    if (!validName(ecosystem, name))
+        throw new InputError(`Not a valid ${ecosystem} package name: ${name}`);
+    return version ? { ecosystem, name, version, input } : { ecosystem, name, input };
+}
+function splitVersion(ecosystem, spec) {
+    // pypi pins use ==, maven also takes gradle's group:artifact:version, everything else name@version
+    const pin = ecosystem === 'pypi' ? /^(.+?)(?:==|@)(.+)$/.exec(spec) : ecosystem === 'maven' ? /^([^:@]+:[^:@]+)[:@](.+)$/.exec(spec) : null;
+    if (pin)
+        return [pin[1], pin[2]];
+    const at = spec.lastIndexOf('@');
+    return at > 0 ? [spec.slice(0, at), spec.slice(at + 1)] : [spec, undefined];
+}
+function fromPurl(input) {
+    const m = /^pkg:([a-z]+)\/(.+)$/i.exec(input);
+    const type = m?.[1]?.toLowerCase();
+    if (!m?.[2] || !type)
+        throw new InputError(`Invalid purl: ${input}`);
+    const body = decodeURIComponent(m[2].split(/[?#]/)[0] ?? '');
+    if (type === 'github') {
+        const repo = parseRepoUrl(body.split('@')[0] ?? '');
+        if (!repo)
+            throw new InputError(`Invalid GitHub purl: ${input}`);
+        return { ecosystem: 'github', name: repoSlug(repo), input };
+    }
+    if (type === 'maven')
+        return fromSpec('maven', body.replace('/', ':'), input); // pkg:maven/group/artifact@version
+    if (type === 'npm' || type === 'pypi' || type === 'cargo' || type === 'nuget')
+        return fromSpec(type, body, input);
+    throw new InputError(`Unsupported purl type: ${type}`);
+}

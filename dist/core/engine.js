@@ -1,0 +1,64 @@
+import { mapLimit } from './limit.js';
+import { toPurl } from './purl.js';
+import { decide } from './rules.js';
+import { clean } from './sanitize.js';
+import { InputError, parseSubject } from './subject.js';
+export class TrueOrigin {
+    now;
+    adapters;
+    constructor(adapters, now = () => new Date()) {
+        this.now = now;
+        this.adapters = new Map(adapters.map((a) => [a.ecosystem, a]));
+    }
+    /** throws InputError on bad input, or the lookup error if a critical lookup (the registry) fails */
+    async verify(input, opts = {}) {
+        const subject = withFor(parseSubject(input), opts.for);
+        const adapter = this.adapters.get(subject.ecosystem);
+        if (!adapter)
+            throw new Error(`No adapter for ${subject.ecosystem}`);
+        const facts = await adapter.collect(subject);
+        const decision = decide(subject, facts);
+        // don't hide partial failures, they can explain a weaker verdict
+        for (const e of facts.errors)
+            decision.evidence.push({ check: 'lookup', result: 'warn', detail: clean(e) });
+        return {
+            schemaVersion: '1',
+            input: clean(input, 300),
+            subject: toPurl(subject),
+            ...decision,
+            checkedAt: this.now().toISOString(),
+        };
+    }
+    /** verify() for a list, with shared lookups batched first. never throws, failures come back as Errors */
+    async verifyMany(inputs, concurrency = 4, onProgress, opts = {}) {
+        const byEcosystem = new Map();
+        for (const input of inputs) {
+            try {
+                const s = parseSubject(input);
+                const list = byEcosystem.get(s.ecosystem);
+                if (list)
+                    list.push(s);
+                else
+                    byEcosystem.set(s.ecosystem, [s]);
+            }
+            catch {
+                // verify() reports it below
+            }
+        }
+        // a failed prefetch only costs speed, the checks still run
+        await Promise.all([...byEcosystem].map(([eco, subjects]) => this.adapters.get(eco)?.prefetch?.(subjects).catch(() => undefined)));
+        let done = 0;
+        return mapLimit(inputs, concurrency, async (i) => {
+            const r = await this.verify(i, opts).catch((e) => (e instanceof Error ? e : new Error(String(e))));
+            onProgress?.(++done, inputs.length);
+            return r;
+        });
+    }
+}
+function withFor(s, project) {
+    if (!project)
+        return s;
+    if (s.ecosystem !== 'site')
+        throw new InputError(`--for only applies to websites, not ${s.input}`);
+    return { ...s, for: project };
+}

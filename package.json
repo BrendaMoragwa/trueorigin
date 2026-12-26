@@ -1,0 +1,8 @@
+{
+  "name": "trueorigin-plugin",
+  "version": "0.4.1",
+  "private": true,
+  "description": "Check that a package, repo or website is the official source before you or your AI agent installs from it",
+  "license": "Apache-2.0",
+  "type": "module"
+}
