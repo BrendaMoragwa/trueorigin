@@ -4,9 +4,9 @@ export const INSTALL_COMMANDS = new Set(['install', 'i', 'add', 'in', 'ins', 'in
 // npm ci and its aliases: installs whatever the lockfile has, which is what package.json lists
 export const CLEAN_INSTALL_COMMANDS = new Set(['ci', 'clean-install', 'ic', 'install-clean', 'isntall-clean']);
 // flags that take a value as the next arg
-const VALUE_FLAGS = new Set([
+export const NPM_VALUE_FLAGS = new Set([
     '--tag', '--registry', '--prefix', '-C', '--workspace', '-w', '--omit', '--include',
-    '--install-strategy', '--cache', '--userconfig', '--globalconfig', '--before', '--loglevel', '--script-shell',
+    '--install-strategy', '--cache', '--userconfig', '--globalconfig', '--before', '--loglevel', '--script-shell', '--location',
 ]);
 export function installSpecs(args) {
     const specs = [];
@@ -15,7 +15,7 @@ export function installSpecs(args) {
         if (a === '--')
             continue;
         if (a.startsWith('-')) {
-            if (VALUE_FLAGS.has(a))
+            if (NPM_VALUE_FLAGS.has(a))
                 i++;
             continue;
         }
