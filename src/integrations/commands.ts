@@ -1,7 +1,7 @@
 // works out what a shell command would download (installs, clones, and install scripts it runs).
 // anything it doesn't recognise is left alone, never blocked.
 
-import { CLEAN_INSTALL_COMMANDS, INSTALL_COMMANDS, installSpecs, specToInput } from './npm-args.js';
+import { CLEAN_INSTALL_COMMANDS, INSTALL_COMMANDS, installSpecs, NPM_VALUE_FLAGS, specToInput } from './npm-args.js';
 
 export interface InstallTargets {
   /** trueorigin inputs (npm names, pypi:/cargo: specs, github urls, sites of install scripts) */
@@ -12,16 +12,17 @@ export interface InstallTargets {
   requirementFiles: string[];
 }
 
-/** claude code runs commands through bash or powershell (the default on windows) */
-export type Dialect = 'bash' | 'powershell';
+/** claude code runs commands through bash or powershell (the default on windows); cmd for `cmd /c` */
+export type Dialect = 'bash' | 'powershell' | 'cmd';
 
-// (powershell's `& npm i x` works too, since `&` already splits commands)
-const PREFIXES = new Set(['sudo', 'command', 'exec', 'time', 'nohup', 'env']);
+// (powershell's `& npm i x` works too, since `&` already splits commands).
+// shell keywords count as prefixes: `if x; then npm i y; fi` splits into "then npm i y"
+const PREFIXES = new Set(['sudo', 'command', 'exec', 'time', 'nohup', 'env', 'if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{']);
 const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const PYTHONS = new Set(['python', 'python3', 'py']);
 
 /** what `trueorigin <tool> ...` can wrap: everything below except install-package, a powershell cmdlet */
-export const INSTALLERS = new Set(['npm', 'pnpm', 'yarn', 'bun', 'npx', 'bunx', 'pnpx', 'pip', 'pip3', 'pipx', 'uv', 'poetry', 'pdm', 'cargo', 'dotnet', 'nuget', 'git', 'gh', ...PYTHONS]);
+export const INSTALLERS = new Set(['npm', 'pnpm', 'yarn', 'bun', 'npx', 'bunx', 'pnpx', 'pip', 'pip3', 'pipx', 'uv', 'uvx', 'poetry', 'pdm', 'cargo', 'dotnet', 'nuget', 'git', 'gh', ...PYTHONS]);
 
 export function installTargets(line: string, dialect: Dialect = 'bash'): InstallTargets {
   return merge(splitCommands(line, dialect).map(stripPrefixes));
@@ -41,8 +42,30 @@ const FETCHERS = new Set(['curl', 'wget', 'iwr', 'irm', 'invoke-webrequest', 'in
 const SHELLS = new Map<string, Dialect>([
   ...['sh', 'bash', 'zsh', 'dash', 'ksh'].map((s) => [s, 'bash'] as const),
   ...['iex', 'invoke-expression', 'pwsh', 'powershell'].map((s) => [s, 'powershell'] as const),
+  ['cmd', 'cmd'],
 ]);
-const SCRIPT_FLAGS = new Set(['-c', '-command', '/c']);
+
+// the flag that hands a shell its script: bash -c and combined -lc/-xec, powershell -c/-com/-Command
+// (it takes any prefix), cmd /c and /k. powershell's -EncodedCommand is base64 utf-16, so it's decoded.
+const SCRIPT_FLAG: Record<Dialect, RegExp> = { bash: /^-[a-z]*c[a-z]*$/, powershell: /^-c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?$/i, cmd: /^\/[ck]$/i };
+const ENCODED_FLAG = /^-(?:e|ec|en(?:c(?:o(?:d(?:e(?:d(?:c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?)?)?)?)?)?)?)$/i;
+
+function shellScript(argv: readonly string[], dialect: Dialect): string | undefined {
+  for (let i = 1; i < argv.length - 1; i++) {
+    const a = argv[i]!;
+    if (dialect === 'powershell' && ENCODED_FLAG.test(a)) return decodePowershell(argv[i + 1]!);
+    // bash takes one argument as the script; cmd and powershell take the rest of the line
+    if (SCRIPT_FLAG[dialect].test(a)) return dialect === 'bash' ? argv[i + 1] : argv.slice(i + 1).join(' ');
+  }
+  // iex "npm i x": invoke-expression takes the script as its first argument
+  return INVOKE_EXPRESSION.has(argv[0]!) && argv[1] && !argv[1].startsWith('-') ? argv[1] : undefined;
+}
+const INVOKE_EXPRESSION = new Set(['iex', 'invoke-expression']);
+
+function decodePowershell(b64: string): string | undefined {
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) return undefined;
+  return Buffer.from(b64, 'base64').toString('utf16le');
+}
 
 function collect(commands: readonly string[][], t: InstallTargets, inShell: boolean): void {
   // a shell anywhere in the line may be running what was fetched, so the fetched url counts
@@ -50,8 +73,7 @@ function collect(commands: readonly string[][], t: InstallTargets, inShell: bool
   for (const argv of commands) {
     const tool = argv[0] ?? '';
     const shell = SHELLS.get(tool);
-    const at = shell ? argv.findIndex((a, i) => i > 0 && SCRIPT_FLAGS.has(a.toLowerCase())) : -1;
-    const script = at > 0 ? argv[at + 1] : undefined;
+    const script = shell && shellScript(argv, shell);
     if (shell && script) collect(splitCommands(script, shell).map(stripPrefixes), t, true);
     else if (runs && FETCHERS.has(tool)) t.inputs.push(...argv.slice(1).flatMap(scriptSource));
     else {
@@ -79,7 +101,9 @@ function scriptSource(arg: string): string[] {
 // enough to spot installs. powershell escapes with a backtick, and a backslash there is
 // just a path separator (C:\Program Files\...).
 export function splitCommands(line: string, dialect: Dialect = 'bash'): string[][] {
-  const esc = dialect === 'powershell' ? '`' : '\\';
+  const esc = dialect === 'powershell' ? '`' : dialect === 'cmd' ? '^' : '\\';
+  // powershell script blocks: if ($x) { npm i y }. in bash, braces stay words (${VAR}, a{b,c})
+  const breaks = dialect === 'powershell' ? ';|&\n(){}' : ';|&\n()';
   const out: string[][] = [];
   let argv: string[] = [];
   let word = '';
@@ -126,7 +150,7 @@ export function splitCommands(line: string, dialect: Dialect = 'bash'): string[]
         i++;
         while (/[\d-]/.test(line[i + 1] ?? ' ')) i++;
       } else dropNext = true;
-    } else if (';|&\n()'.includes(ch)) {
+    } else if (breaks.includes(ch)) {
       endCommand();
     } else {
       word += ch;
@@ -148,13 +172,76 @@ function stripPrefixes(argv: readonly string[]): string[] {
 /** /usr/bin/npm, npm.cmd, pip3.exe -> npm, npm, pip3 */
 export const toolName = (argv0: string): string => argv0.split(/[\\/]/).pop()!.replace(/\.(?:cmd|exe|bat)$/i, '').toLowerCase();
 
-function targetsOf(argv: string[], reqs: string[]): string[] | 'package.json' {
-  const [tool, sub, ...rest] = argv;
-  if (!tool) return [];
+const PIP_GLOBAL_FLAGS: ReadonlySet<string> = new Set([
+  '--proxy', '--log', '--cert', '--client-cert', '--cache-dir', '--timeout', '--retries', '--exists-action', '--trusted-host',
+  '--python', '--keyring-provider', '--use-feature', '--use-deprecated', '--root-user-action', '--progress-bar', '--resume-retries',
+]);
+// options a tool takes before its subcommand that have a value: npm --prefix app install x, git -C dir clone
+const LEADING_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
+  npm: NPM_VALUE_FLAGS,
+  pnpm: new Set(['-C', '--dir', '--filter', '-F', '--reporter', '--loglevel', '--store-dir', '--workspace-dir']),
+  yarn: new Set(['--cwd', '--modules-folder', '--cache-folder', '--registry', '--mutex', '--network-timeout']),
+  bun: new Set(['--cwd', '-c', '--config']),
+  pip: PIP_GLOBAL_FLAGS,
+  pip3: PIP_GLOBAL_FLAGS,
+  pipx: new Set(['--python', '--pip-args']),
+  uv: new Set(['--directory', '--project', '--config-file', '--cache-dir', '-p', '--python', '--color', '--allow-insecure-host']),
+  poetry: new Set(['-C', '--directory', '-P', '--project']),
+  pdm: new Set(['-p', '--project', '-c', '--config']),
+  cargo: new Set(['--config', '-Z', '--color', '-C']),
+  git: new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env']),
+  gh: new Set(['-R', '--repo', '--hostname']),
+};
 
+/**
+ * where the subcommand can be: past the options in front of it (npm -g install x). an option we
+ * don't know may have taken the next word as its value, so the word after that is a candidate too.
+ */
+function subcommandAt(argv: readonly string[]): number[] {
+  const flags = LEADING_VALUE_FLAGS[argv[0]!];
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a.startsWith('-') || a.startsWith('+')) {
+      if (!a.includes('=') && flags?.has(a)) i++;
+      continue;
+    }
+    const prev = argv[i - 1]!;
+    const unknownValueFlag = i > 1 && prev.startsWith('--') && !prev.includes('=') && !flags?.has(prev);
+    return unknownValueFlag && i + 1 < argv.length ? [i, i + 1] : [i];
+  }
+  return [argv.length]; // no subcommand: a bare `yarn` installs
+}
+
+function targetsOf(argv: string[], reqs: string[]): string[] | 'package.json' {
+  const tool = argv[0];
+  if (!tool) return [];
+  switch (tool) {
+    case 'npx':
+    case 'bunx':
+    case 'pnpx':
+      return npxTarget(argv.slice(1));
+    case 'uvx':
+      return runTarget(argv.slice(1));
+    case 'install-package': // visual studio's package manager console
+      return nugetInstall(argv.slice(1));
+  }
+  if (PYTHONS.has(tool)) {
+    // python -m pip install ..., with or without interpreter flags in front (python -u -m pip)
+    const m = argv.indexOf('-m');
+    return m > 0 && (argv[m + 1] === 'pip' || argv[m + 1] === 'pip3') ? targetsOf(['pip', ...argv.slice(m + 2)], reqs) : [];
+  }
+  for (const at of subcommandAt(argv)) {
+    const found = bySubcommand(tool, argv[at], argv.slice(at + 1), reqs);
+    if (found === 'package.json' || found.length) return found;
+  }
+  return [];
+}
+
+function bySubcommand(tool: string, sub: string | undefined, rest: string[], reqs: string[]): string[] | 'package.json' {
   switch (tool) {
     case 'npm':
       if (CLEAN_INSTALL_COMMANDS.has(sub ?? '')) return 'package.json';
+      if (sub === 'exec' || sub === 'x') return npxTarget(rest);
       return INSTALL_COMMANDS.has(sub ?? '') ? npmSpecs(rest) : [];
     case 'pnpm':
       if (sub === 'dlx') return npxTarget(rest);
@@ -165,17 +252,18 @@ function targetsOf(argv: string[], reqs: string[]): string[] | 'package.json' {
       if (sub === 'global' && rest[0] === 'add') return npmSpecs(rest.slice(1));
       return sub === 'add' ? npmSpecs(rest) : [];
     case 'bun':
+      if (sub === 'x') return npxTarget(rest);
       return ['add', 'a', 'install', 'i'].includes(sub ?? '') ? npmSpecs(rest) : [];
-    case 'npx':
-    case 'bunx':
-    case 'pnpx':
-      return npxTarget(argv.slice(1));
     case 'pip':
     case 'pip3':
+      return sub === 'install' ? pipSpecs(rest, reqs) : [];
     case 'pipx':
+      if (sub === 'run') return runTarget(rest);
       return sub === 'install' ? pipSpecs(rest, reqs) : [];
     case 'uv':
       if (sub === 'pip' && rest[0] === 'install') return pipSpecs(rest.slice(1), reqs);
+      if (sub === 'tool' && rest[0] === 'install') return pipSpecs(rest.slice(1), reqs);
+      if (sub === 'tool' && rest[0] === 'run') return runTarget(rest.slice(1));
       return sub === 'add' ? pipSpecs(rest, reqs) : [];
     case 'poetry':
     case 'pdm':
@@ -186,17 +274,35 @@ function targetsOf(argv: string[], reqs: string[]): string[] | 'package.json' {
       return sub === 'add' ? dotnetAdd(rest) : [];
     case 'nuget':
       return sub === 'install' ? nugetInstall(rest) : [];
-    case 'install-package': // visual studio's package manager console
-      return nugetInstall(argv.slice(1));
     case 'git':
       return sub === 'clone' ? cloneTarget(rest) : [];
     case 'gh':
       return sub === 'repo' && rest[0] === 'clone' && rest[1] ? [rest[1].includes('github.com') ? rest[1] : `github:${rest[1]}`] : [];
     default:
-      // python -m pip install ...
-      if (PYTHONS.has(tool) && sub === '-m' && (rest[0] === 'pip' || rest[0] === 'pip3')) return targetsOf(['pip', ...rest.slice(1)], reqs);
       return [];
   }
+}
+
+// uvx [flags] <pkg>[@version] [args], pipx run, uv tool run. --from/--spec names the package explicitly.
+const RUN_VALUE_FLAGS = new Set(['--with', '-w', '--with-requirements', '--with-editable', '--python', '-p', '--index', '--index-url', '-i', '--extra-index-url', '--directory', '--cache-dir', '--pip-args']);
+function runTarget(args: readonly string[]): string[] {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === '--from' || a === '--spec') return runSpec(args[i + 1]);
+    const eq = /^--(?:from|spec)=(.+)$/.exec(a);
+    if (eq) return runSpec(eq[1]);
+    if (a.startsWith('-')) {
+      if (RUN_VALUE_FLAGS.has(a)) i++;
+      continue;
+    }
+    return runSpec(a);
+  }
+  return [];
+}
+// uvx takes ruff@0.5.0 and ruff@latest; pip specs say ruff==0.5.0
+function runSpec(spec: string | undefined): string[] {
+  const input = spec && pipSpecToInput(spec.replace(/@latest$/, '').replace(/@(?=\d)/, '=='));
+  return input ? [input] : [];
 }
 
 function npmSpecs(args: readonly string[]): string[] | 'package.json' {
