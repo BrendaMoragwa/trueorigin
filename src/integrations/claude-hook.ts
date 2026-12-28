@@ -112,8 +112,14 @@ export async function claudeCodeHook(engine: () => TrueOrigin | Promise<TrueOrig
 async function verifyInTime(engine: TrueOrigin, inputs: string[], ms: number): Promise<(Verdict | Error | undefined)[]> {
   const out = new Array<Verdict | Error | undefined>(inputs.length);
   const all = engine.verifyMany(inputs, CONCURRENCY, (_done, _total, i, r) => (out[i] = r));
-  // unref'd: a finished check shouldn't wait on the timer
-  await Promise.race([all, sleep(ms, undefined, { ref: false })]);
+  // a real timer, cancelled when the check finishes. an unref'd one lets node exit early if the check
+  // stalls with nothing else pending, and a hook that prints nothing reads as a pass
+  const timer = new AbortController();
+  try {
+    await Promise.race([all, sleep(ms, undefined, { signal: timer.signal }).catch(() => undefined)]);
+  } finally {
+    timer.abort();
+  }
   return out;
 }
 
