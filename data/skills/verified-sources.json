@@ -364,7 +364,7 @@
         }
       ],
       "index": null,
-      "note": "skills.sh shows a repo named agent-skills first, out of 9. WordPress.com names Automattic/wordpress-agent-skills. WordPress/agent-skills belongs to the WordPress project and has its own entry."
+      "note": "skills.sh shows a repo named agent-skills first, out of 9. WordPress.com names Automattic/wordpress-agent-skills. WordPress/agent-skills belongs to the WordPress project (wordpress.org), a different owner, and is not listed."
     },
     {
       "company": "Cloudflare",
@@ -376,20 +376,6 @@
         "url": "https://developers.cloudflare.com/.well-known/agent-skills/index.json"
       },
       "note": "Its own site publishes the list and fingerprints, so no repo is needed."
-    },
-    {
-      "company": "WordPress",
-      "websites": [
-        "wordpress.org"
-      ],
-      "repos": [
-        {
-          "repo": "WordPress/agent-skills",
-          "state": "current",
-          "proof": "https://make.wordpress.org/ai/handbook/projects/agent-skills/"
-        }
-      ],
-      "index": null
     }
   ]
 }

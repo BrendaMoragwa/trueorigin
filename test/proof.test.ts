@@ -126,8 +126,10 @@ describe('look-alike entries', () => {
     assert.deepEqual(clash(co('A', 'alpha.github.io'), co('B', 'bravo.github.io')), []); // shared hosting isn't a shared name
   });
 
-  it('finds the one real clash on the list', () => {
+  it('holds nothing on the real list', () => {
     const { entries } = JSON.parse(readFileSync('data/skills/verified-sources.json', 'utf8')) as { entries: Company[] };
-    assert.deepEqual(clash(...entries), ['WordPress: wordpress.org ~ wordpress.com']);
+    assert.deepEqual(clash(...entries), []);
+    // the case that came up for real: the wordpress.org project next to automattic's wordpress.com
+    assert.deepEqual(clash(...entries, co('WordPress', 'wordpress.org')), ['WordPress: wordpress.org ~ wordpress.com']);
   });
 });
