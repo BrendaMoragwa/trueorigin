@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { commandTargets, installTargets, pipSpecToInput, splitCommands } from '../src/integrations/commands.js';
+import { commandTargets, installTargets, pinSkillInstall, pipSpecToInput, splitCommands } from '../src/integrations/commands.js';
 
 const inputs = (cmd: string) => installTargets(cmd).inputs;
 
@@ -149,5 +149,59 @@ describe('installTargets: everyday forms that used to slip through', () => {
   it('applies to the install wrapper too, which shares the parser', () => {
     assert.deepEqual(commandTargets(['npm', '-g', 'install', 'axois']).inputs, ['axois']);
     assert.deepEqual(commandTargets(['git', '-C', 'dir', 'clone', 'https://github.com/a/b']).inputs, ['https://github.com/a/b']);
+  });
+});
+
+describe('skill installs', () => {
+  it('reads every source form the skills cli takes', () => {
+    assert.deepEqual(inputs('npx skills add anthropics/skills'), ['skills', 'skill:anthropics/skills']);
+    assert.deepEqual(inputs('npx -y skills@latest add anthropics/skills --skill pdf docx -a claude-code'), ['skills@latest', 'skill:anthropics/skills#pdf', 'skill:anthropics/skills#docx']);
+    assert.deepEqual(inputs('npx skills add anthropics/skills@pdf'), ['skills', 'skill:anthropics/skills#pdf']);
+    assert.deepEqual(inputs('npx skills add anthropics/skills@v1.2.0'), ['skills', 'skill:anthropics/skills@v1.2.0']);
+    assert.deepEqual(inputs('npx skills add anthropics/skills#main@pdf'), ['skills', 'skill:anthropics/skills@main#pdf']);
+    assert.deepEqual(inputs('npx skills add anthropics/skills/skills/pdf'), ['skills', 'skill:anthropics/skills#skills/pdf']);
+    assert.deepEqual(inputs('npx skills add https://github.com/anthropics/skills/tree/main/skills/pdf'), ['skills', 'skill:anthropics/skills@main#skills/pdf']);
+    assert.deepEqual(inputs('npx skills add github:anthropics/skills -s=pdf'), ['skills', 'skill:anthropics/skills#pdf']);
+    assert.deepEqual(inputs('npx skills add ./my-skills'), ['skills', 'skill:./my-skills']);
+    assert.deepEqual(inputs('pnpm dlx skills a git@github.com:anthropics/skills.git'), ['skills', 'skill:anthropics/skills']);
+    assert.deepEqual(inputs('skills add anthropics/skills --skill "*"'), ['skill:anthropics/skills']);
+  });
+
+  it('leaves alone what installs nothing', () => {
+    assert.deepEqual(inputs('npx skills add anthropics/skills --list'), ['skills']);
+    assert.deepEqual(inputs('npx skills install'), ['skills']); // restores skills-lock.json
+    assert.deepEqual(inputs('npx skills find pdf'), ['skills']);
+  });
+
+  it('passes on a source it cannot read, so the check can refuse it', () => {
+    assert.deepEqual(inputs('npx skills add https://gitlab.com/a/b'), ['skills', 'skill:https://gitlab.com/a/b']);
+    assert.deepEqual(inputs('npx skills add docs.example.com --skill pdf'), ['skills', 'skill:docs.example.com']);
+    assert.deepEqual(inputs('skills add git@gitlab.com:a/b.git'), ['skill:git@gitlab.com:a/b.git']);
+    // a clone into a skills folder is an install. anywhere else it's just a clone we can't check yet
+    assert.deepEqual(inputs('git clone https://gitlab.com/a/b .claude/skills/b'), ['skill:https://gitlab.com/a/b']);
+    assert.deepEqual(inputs('git clone https://gitlab.com/a/b src/b'), []);
+  });
+
+  it('reads gh skill install and clones into a skills folder', () => {
+    assert.deepEqual(inputs('gh skill install anthropics/skills pdf'), ['skill:anthropics/skills#pdf']);
+    assert.deepEqual(inputs('gh skill install anthropics/skills pdf@v1.0.0 --agent claude-code'), ['skill:anthropics/skills@v1.0.0#pdf']);
+    assert.deepEqual(inputs('gh skills add anthropics/skills --pin abc123'), ['skill:anthropics/skills@abc123']);
+    assert.deepEqual(inputs('git clone https://github.com/a/b .claude/skills/b'), ['https://github.com/a/b', 'skill:a/b']);
+    assert.deepEqual(inputs('git clone -b dev https://github.com/a/b ~/.agents/skills/b'), ['https://github.com/a/b', 'skill:a/b@dev']);
+    assert.deepEqual(inputs('git clone https://github.com/a/b src/b'), ['https://github.com/a/b']);
+  });
+
+  it('pins the install to the commit that was checked', () => {
+    const sha = 'a'.repeat(40);
+    assert.deepEqual(pinSkillInstall(['npx', 'skills', 'add', 'anthropics/skills', '-s', 'pdf'], sha), ['npx', 'skills', 'add', `anthropics/skills#${sha}`, '-s', 'pdf']);
+    assert.deepEqual(pinSkillInstall(['npx', '-y', 'skills', 'add', 'anthropics/skills@pdf'], sha), ['npx', '-y', 'skills', 'add', `anthropics/skills#${sha}@pdf`]);
+    assert.deepEqual(pinSkillInstall(['npx', 'skills', 'add', 'o/r/sub/dir'], sha), ['npx', 'skills', 'add', `o/r/sub/dir#${sha}`]);
+    assert.deepEqual(pinSkillInstall(['npx', 'skills', 'add', 'https://github.com/o/r/tree/main/skills/x'], sha), ['npx', 'skills', 'add', `https://github.com/o/r/tree/${sha}/skills/x`]);
+    assert.deepEqual(pinSkillInstall(['gh', 'skill', 'install', 'o/r', 'x'], sha), ['gh', 'skill', 'install', 'o/r', 'x', '--pin', sha]);
+    // already held to something, or nothing to hold
+    assert.equal(pinSkillInstall(['gh', 'skill', 'install', 'o/r', 'x@v1.0.0'], sha), undefined);
+    assert.equal(pinSkillInstall(['npx', 'skills', 'add', `o/r#${sha}`], sha), undefined);
+    assert.equal(pinSkillInstall(['npx', 'skills', 'add', './local'], sha), undefined);
+    assert.equal(pinSkillInstall(['npm', 'install', 'skills'], sha), undefined);
   });
 });

@@ -38,7 +38,8 @@ export class TrueOrigin {
   }
 
   /** verify() for a list, with shared lookups batched first. never throws, failures come back as Errors */
-  async verifyMany(inputs: readonly string[], concurrency = 4, onProgress?: (done: number, total: number) => void, opts: VerifyOptions = {}): Promise<(Verdict | Error)[]> {
+  /** `onProgress` also gets each result as it lands, for callers that can't wait for all of them */
+  async verifyMany(inputs: readonly string[], concurrency = 4, onProgress?: (done: number, total: number, index: number, result: Verdict | Error) => void, opts: VerifyOptions = {}): Promise<(Verdict | Error)[]> {
     const byEcosystem = new Map<Ecosystem, Subject[]>();
     for (const input of inputs) {
       try {
@@ -54,9 +55,9 @@ export class TrueOrigin {
     await Promise.all([...byEcosystem].map(([eco, subjects]) => this.adapters.get(eco)?.prefetch?.(subjects).catch(() => undefined)));
 
     let done = 0;
-    return mapLimit(inputs, concurrency, async (i) => {
-      const r = await this.verify(i, opts).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
-      onProgress?.(++done, inputs.length);
+    return mapLimit(inputs, concurrency, async (input, i) => {
+      const r = await this.verify(input, opts).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
+      onProgress?.(++done, inputs.length, i, r);
       return r;
     });
   }

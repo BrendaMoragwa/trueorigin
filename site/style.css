@@ -1,0 +1,198 @@
+/*
+  warm paper page, dark terminals: output looks the way it does in a real terminal.
+  type is set small and tight on purpose, like documentation, not a marketing page.
+*/
+:root {
+  --ink: #2b2722;
+  --ink-2: #5f574d;
+  --ink-3: #8f8578;
+  --bg: #f4f1ea;
+  /* boxes sit a shade lighter than the page, code a shade darker */
+  --surface: #fbf9f4;
+  --bg-2: #ece7dc;
+  --line: #d8d0c0;
+  --line-2: #e3dccf;
+  --link: #2257a3;
+
+  /* answer colors on the light page */
+  --ok: #2e7d32;
+  --maybe: #8a5d00;
+  --bad: #b3261e;
+
+  /* the cli's colors, on the terminal background */
+  /* a warm near-black, so the terminal belongs to the page */
+  --term: #221f1b;
+  --term-line: #3a352e;
+  --term-ink: #eee8dd;
+  --term-dim: #a0978a;
+  --t-green: #6cc777;
+  --t-yellow: #e2b54a;
+  --t-red: #f47c6c;
+
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: light;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 64px; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.55 var(--sans);
+}
+
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; text-underline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 3px; }
+
+code, pre { font-family: var(--mono); }
+:not(pre) > code {
+  font-size: 85%;
+  background: var(--bg-2);
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+  white-space: nowrap;
+}
+
+h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+h1 { font-size: 32px; line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; }
+h2 { font-size: 20px; line-height: 1.3; margin-bottom: 8px; }
+h3 { font-size: 15px; margin: 20px 0 4px; }
+p { margin: 0 0 12px; }
+
+/* wide enough to use a big screen, with side padding that grows with it */
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 clamp(20px, 4vw, 48px); }
+.lead { color: var(--ink-2); margin-bottom: 16px; }
+.small { color: var(--ink-2); font-size: 13px; }
+
+.skip { position: absolute; left: 16px; top: -40px; background: var(--ink); color: #fff; padding: 6px 10px; border-radius: 4px; z-index: 10; }
+.skip:focus { top: 10px; }
+
+/* header */
+.top { position: sticky; top: 0; z-index: 5; background: rgba(244, 241, 234, 0.92); backdrop-filter: saturate(180%) blur(8px); border-bottom: 1px solid var(--line-2); }
+.top-row { display: flex; align-items: center; justify-content: space-between; height: 52px; }
+.brand { font: 600 15px var(--mono); color: var(--ink); }
+.brand:hover { text-decoration: none; }
+.top nav { display: flex; gap: 20px; font-size: 14px; }
+.top nav a { color: var(--ink-2); }
+.top nav a:hover { color: var(--ink); text-decoration: none; }
+
+/* sections: hairlines, no colored bands */
+section { padding: 32px 0; border-bottom: 1px solid var(--line); }
+section:last-of-type { border-bottom: 0; }
+
+/* hero */
+.hero { padding: 36px 0; }
+.hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 40px; align-items: center; }
+
+/* heading and summary on the left, the content on the right: no half-empty rows */
+.split { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 40px; }
+.sec-head h2 { margin-bottom: 6px; }
+.sec-head .lead { font-size: 14px; margin: 0; }
+.sec-body > :last-child { margin-bottom: 0; }
+.sec-body h3:first-child { margin-top: 0; }
+.intro h1 { margin-bottom: 16px; }
+.intro > p:first-of-type { color: var(--ink-2); font-size: 16px; max-width: 52ch; }
+.cmd {
+  display: inline-flex; align-items: center; gap: 12px;
+  margin: 4px 0 10px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+  padding: 6px 6px 6px 14px;
+}
+.cmd code { font-size: 14px; }
+.cmd .dim { color: var(--ink-3); user-select: none; }
+.copy {
+  font: 500 12px var(--sans); color: var(--ink-2);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 4px;
+  padding: 4px 10px; cursor: pointer;
+}
+.copy:hover { color: var(--ink); border-color: var(--ink-3); }
+
+/* terminal */
+.term, .term-static { background: var(--term); color: var(--term-ink); border-radius: 8px; }
+.term { border: 1px solid var(--term); box-shadow: 0 1px 2px rgba(43, 39, 34, 0.1), 0 6px 20px rgba(43, 39, 34, 0.1); }
+.term-bar { display: flex; gap: 2px; padding: 6px; border-bottom: 1px solid var(--term-line); }
+[role="tab"] {
+  font: 13px var(--mono); color: var(--term-dim);
+  background: transparent; border: 0; border-radius: 4px;
+  padding: 4px 10px; cursor: pointer;
+}
+[role="tab"]:hover { color: var(--term-ink); }
+[role="tab"][aria-selected="true"] { color: var(--term-ink); background: #35302a; }
+.term pre, .term-static {
+  margin: 0; padding: 16px 18px;
+  font-size: 13px; line-height: 1.6;
+  white-space: pre; overflow-x: auto;
+}
+/* fits the longest example, so switching tabs doesn't move the page */
+.term pre { min-height: 13.6em; }
+.term-static { border: 1px solid var(--term); margin-bottom: 8px; }
+.term .dim, .term-static .dim { color: var(--term-dim); }
+.t-green { color: var(--t-green); }
+.t-yellow { color: var(--t-yellow); }
+.t-red { color: var(--t-red); }
+.b { font-weight: 700; }
+
+/* tables */
+.table-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { padding: 8px 14px; text-align: left; border-bottom: 1px solid var(--line-2); vertical-align: top; }
+tbody tr:last-child > * { border-bottom: 0; }
+thead th { background: var(--bg-2); color: var(--ink-2); font-size: 12px; font-weight: 600; border-bottom-color: var(--line); }
+tbody th { font-weight: 500; white-space: nowrap; }
+.answers td:last-child, .answers th:last-child { width: 1%; text-align: right; }
+.num td { font: 13px var(--mono); text-align: right; white-space: nowrap; }
+.num thead th:not(:first-child) { text-align: right; }
+.tag { font: 600 12px var(--mono); letter-spacing: 0.02em; }
+.tag.ok { color: var(--ok); }
+.tag.maybe { color: var(--maybe); }
+.tag.bad { color: var(--bad); }
+
+/* use it */
+.uses { margin: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.uses > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 20px; padding: 14px 18px; border-bottom: 1px solid var(--line-2); }
+.uses > div:last-child { border-bottom: 0; }
+.uses dt { font-weight: 600; }
+.uses dd { margin: 0; }
+.uses dd p { color: var(--ink-2); margin-bottom: 8px; }
+
+.snip {
+  margin: 0; padding: 10px 14px;
+  background: var(--bg-2); border: 1px solid var(--line-2); border-radius: 6px;
+  font-size: 13px; line-height: 1.6; white-space: pre; overflow-x: auto;
+}
+.diagram { margin-bottom: 14px; }
+.diagram b { font-weight: 600; }
+.c-ok { color: var(--ok); }
+.c-bad { color: var(--bad); }
+
+.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; margin-bottom: 8px; }
+.cols ul { margin: 0; padding-left: 18px; }
+.cols li { margin-bottom: 6px; }
+
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; }
+.two p:not(.small) { color: var(--ink-2); }
+
+footer { border-top: 1px solid var(--line); padding: 20px 0 28px; color: var(--ink-2); font-size: 13px; }
+.foot-row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+
+@media (max-width: 900px) {
+  .hero-grid, .split { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .hero-grid { gap: 28px; }
+}
+@media (max-width: 640px) {
+  h1 { font-size: 26px; }
+  section { padding: 28px 0; }
+  .hero { padding: 28px 0; }
+  .wrap { padding: 0 16px; }
+  .top nav a:not([href^="https"]) { display: none; }
+  .uses > div { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .cols { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .two { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .cmd { display: flex; justify-content: space-between; }
+}

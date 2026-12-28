@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import { ALLOWED_HOSTS } from '../src/adapters/http.js';
+import { POLICIES } from '../src/integrations/claude-hook.js';
 
 // compiled to .test-build/test, two levels below the repo root
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -47,9 +48,13 @@ describe('claude code plugin', () => {
     }
   });
 
-  it('has a strict setting, which reaches the hook as CLAUDE_PLUGIN_OPTION_STRICT', () => {
-    assert.equal(plugin.userConfig.strict.type, 'boolean');
-    assert.equal(plugin.userConfig.strict.default, false);
+  it('has a policy setting, which reaches the hook as CLAUDE_PLUGIN_OPTION_POLICY', () => {
+    const { policy } = plugin.userConfig;
+    assert.equal(policy.type, 'string');
+    assert.equal(policy.default, 'default');
+    // every level the hook knows is on offer, and nothing it would ignore
+    assert.deepEqual(policy.options, ['default', ...POLICIES]);
+    for (const level of POLICIES) assert.ok(policy.description.includes(`${level}:`), `the description doesn't explain ${level}`);
   });
 
   it('meets the directory limits: readable code, no installs, small text files', () => {

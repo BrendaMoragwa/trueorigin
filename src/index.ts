@@ -11,12 +11,13 @@ import { PackageAdapter } from './adapters/package.js';
 import { PopularLists } from './adapters/popular.js';
 import { CargoSource, ComposerSource, GemSource, NpmSource, PypiSource } from './adapters/registries.js';
 import { NO_STATS, TopListStats } from './adapters/stats.js';
+import { SkillAdapter, SkillIndex } from './adapters/skill.js';
 import { SiteAdapter } from './adapters/website.js';
 import { TrueOrigin } from './core/engine.js';
 import type { HttpClient, Verdict } from './core/types.js';
 
 export { TrueOrigin, type VerifyOptions } from './core/engine.js';
-export { actionFor, exitCodeFor, type Action, type Mode } from './core/policy.js';
+export { actionFor, answerFor, exitCodeFor, stops, type Action, type Answer, type Mode, type Outcome } from './core/policy.js';
 export { displayPurl } from './core/purl.js';
 export { InputError, parseSubject } from './core/subject.js';
 export type * from './core/types.js';
@@ -26,6 +27,8 @@ export interface CreateOptions {
   cache?: boolean | Cache;
   githubToken?: string;
   http?: HttpClient;
+  /** progress of skill repo downloads, for a terminal to show */
+  onDownload?: (repo: string, bytes: number, done: boolean) => void;
 }
 
 export function createTrueOrigin(opts: CreateOptions = {}): TrueOrigin {
@@ -49,6 +52,7 @@ export function createTrueOrigin(opts: CreateOptions = {}): TrueOrigin {
 
   // the site check verifies --for with the engine it belongs to
   const site = new SiteAdapter(new Dns(http), new Rdap(http, rdapHosts), deps, gh, npmRegistry, popular, { npm, pypi, cargo, nuget, maven }, (i): Promise<Verdict> => engine.verify(i));
+  const skills = new SkillAdapter(http, new SkillIndex(http), opts.onDownload);
   const engine: TrueOrigin = new TrueOrigin([
     new PackageAdapter('npm', npm, new NpmStats(npmRegistry, popular), gh, deps),
     new PackageAdapter('pypi', pypi, new TopListStats('pypi', popular, eco), gh, deps),
@@ -57,6 +61,7 @@ export function createTrueOrigin(opts: CreateOptions = {}): TrueOrigin {
     new PackageAdapter('maven', maven, NO_STATS, gh, deps),
     new GitHubAdapter(gh, npmRegistry, deps, [npm, pypi, cargo, nuget, maven, new GemSource(http), new ComposerSource(http)]),
     site,
+    skills,
   ]);
   return engine;
 }

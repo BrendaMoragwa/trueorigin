@@ -32,6 +32,20 @@ describe('install guard', () => {
     assert.ok(r?.lines.some((l) => l.includes('Stopped before running npm')));
   });
 
+  it("won't install a skill it could not check, in any mode", async () => {
+    // the fake client can't download tarballs
+    const r = await reviewInstall(createTrueOrigin({ http: http() }), ['npx', 'skills', 'add', 'someone/tool'], 'warn');
+    assert.equal(r?.blocked, 1);
+    assert.ok(r?.lines.some((l) => l.includes('a skill could not be checked')));
+  });
+
+  it("won't install a skill from a host it can't read, in any mode", async () => {
+    const r = await reviewInstall(createTrueOrigin({ http: http() }), ['npx', 'skills', 'add', 'https://some-pack.surge.sh'], 'warn');
+    assert.equal(r?.blocked, 1);
+    assert.ok(r?.lines.some((l) => /^NOT CHECKED {2}skill:some-pack\.surge\.sh$/.test(l.split('\n')[0]!)));
+    assert.ok(r?.lines.some((l) => l.includes('a skill is only installed once it has been read')));
+  });
+
   it('only warns in warn mode', async () => {
     const r = await reviewInstall(createTrueOrigin({ http: http() }), ['npm', 'i', '-D', 'axois'], 'warn');
     assert.equal(r?.blocked, 0);

@@ -6,6 +6,7 @@ import { githubPurl, packagePurl, REGISTRY_LABEL } from './purl.js';
 import { repoDisplay, sameRepo } from './repo.js';
 import { q } from './sanitize.js';
 import { decideSite } from './site-rules.js';
+import { decideSkill } from './skill-rules.js';
 import type { Decision, Evidence, Facts, PackageFacts, RepoFacts, Strength, Subject, VerdictLevel } from './types.js';
 
 // downloads per week; below this popularity doesn't tell us much
@@ -26,6 +27,7 @@ const ago = (days: number) => (days === 0 ? 'today' : days === 1 ? 'yesterday' :
 
 export function decide(subject: Subject, facts: Facts): Decision {
   if (facts.kind === 'site') return decideSite(facts);
+  if (facts.kind === 'skill') return decideSkill(subject, facts);
   return facts.kind === 'package' ? decidePackage(subject, facts) : decideRepo(facts);
 }
 

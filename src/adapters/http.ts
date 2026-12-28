@@ -1,3 +1,5 @@
+import type { IncomingMessage } from 'node:http';
+import { request } from 'node:https';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { HttpClient, HttpResult } from '../core/types.js';
 import type { Cache } from './cache.js';
@@ -9,6 +11,8 @@ export const ALLOWED_HOSTS: ReadonlySet<string> = new Set([
   'api.deps.dev',
   'api.github.com',
   'raw.githubusercontent.com',
+  // skill checks: the repo tarball, one request with no api rate limit
+  'codeload.github.com',
   'pypi.org',
   'crates.io',
   'rubygems.org',
@@ -35,6 +39,9 @@ const MAX_RETRY_AFTER_MS = 5000;
 const TTL_OK = 6 * 60 * 60 * 1000;
 const TTL_MISS = 30 * 60 * 1000;
 const MAX_REDIRECTS = 3;
+// the whole download, not just the headers. the hook has its own, shorter limit
+const STREAM_TIMEOUT_MS = 5 * 60 * 1000;
+const STREAM_IDLE_MS = 30_000;
 
 export interface HttpOptions {
   cache?: Cache;
@@ -49,7 +56,9 @@ export interface HttpOptions {
   retryDelaysMs?: readonly number[];
 }
 
-interface Fetched extends HttpResult {
+interface Fetched<T> {
+  status: number;
+  body: T;
   retryAfterMs?: number;
 }
 
@@ -58,6 +67,11 @@ export class HttpError extends Error {
   constructor(message: string, readonly status?: number) {
     super(message);
   }
+}
+
+/** the body was bigger than the caller allows */
+export class TooLargeError extends HttpError {
+  override name = 'TooLargeError';
 }
 
 export function assertAllowed(url: URL, extra?: ReadonlySet<string>): void {
@@ -95,10 +109,23 @@ export class FetchHttpClient implements HttpClient {
     return result;
   }
 
-  private async fetchRetrying(url: URL): Promise<HttpResult> {
+  /**
+   * a body read as it arrives, for tarballs: same allowlist, redirects and retries, never cached.
+   * node:https rather than fetch, whose body stream reads a 200 MB tarball about 4x slower
+   */
+  async getStream(url: string, maxBytes: number): Promise<{ status: number; body: AsyncIterable<Uint8Array> | Iterable<Uint8Array> }> {
+    return this.retrying(() => this.streamFollowing(new URL(url), maxBytes));
+  }
+
+  private fetchRetrying(url: URL): Promise<HttpResult> {
+    const read = async (res: Response) => (await readCapped(res, this.opts.maxBytes ?? 8 * 1024 * 1024)).toString('utf8');
+    return this.retrying(() => this.fetchFollowing(url, read));
+  }
+
+  private async retrying<T>(once: () => Promise<Fetched<T>>): Promise<{ status: number; body: T }> {
     const delays = this.opts.retryDelaysMs ?? RETRY_DELAYS_MS;
     for (let attempt = 0; ; attempt++) {
-      const { retryAfterMs, ...res } = await this.fetchFollowing(url);
+      const { retryAfterMs, ...res } = await once();
       const delay = delays[attempt];
       if (!RETRY_STATUS.has(res.status) || delay === undefined) return res;
       // jitter, so a burst doesn't retry in step
@@ -108,15 +135,15 @@ export class FetchHttpClient implements HttpClient {
     }
   }
 
-
-  private async fetchFollowing(start: URL): Promise<Fetched> {
+  private async fetchFollowing<T>(start: URL, read: (res: Response) => Promise<T>): Promise<Fetched<T>> {
+    const timeoutMs = this.opts.timeoutMs ?? 10_000;
     let url = start;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       assertAllowed(url, this.opts.rdapHosts); // check every hop, not just the first url
       const res = await this.fetchFn(url, {
         headers: this.headers(url),
         redirect: 'manual',
-        signal: AbortSignal.timeout(this.opts.timeoutMs ?? 10_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       const location = res.headers.get('location');
       if (res.status >= 300 && res.status < 400 && location) {
@@ -125,7 +152,44 @@ export class FetchHttpClient implements HttpClient {
         continue;
       }
       const retryAfterMs = RETRY_STATUS.has(res.status) ? retryAfter(res.headers.get('retry-after')) : undefined;
-      return { status: res.status, body: await readCapped(res, this.opts.maxBytes ?? 8 * 1024 * 1024), ...(retryAfterMs !== undefined && { retryAfterMs }) };
+      return { status: res.status, body: await read(res), ...(retryAfterMs !== undefined && { retryAfterMs }) };
+    }
+    throw new HttpError(`Too many redirects: ${start.origin}${start.pathname}`);
+  }
+
+  private async streamFollowing(start: URL, maxBytes: number): Promise<Fetched<AsyncIterable<Uint8Array> | Iterable<Uint8Array>>> {
+    let url = start;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      assertAllowed(url, this.opts.rdapHosts);
+      const at = url;
+      // the signal covers the whole body, not just the headers. a connection gone quiet fails sooner
+      const signal = AbortSignal.timeout(STREAM_TIMEOUT_MS);
+      let stalled = false;
+      // github builds big archives on the fly, and then sends them slowly until they're cached
+      const cut = () =>
+        stalled ? `${at.hostname} stopped sending data for ${STREAM_IDLE_MS / 1000}s` : signal.aborted ? `the download from ${at.hostname} took over ${STREAM_TIMEOUT_MS / 60_000} minutes. GitHub may still be preparing it: try again in a minute` : undefined;
+      const res = await new Promise<IncomingMessage>((ok, fail) => {
+        const req = request(at, { headers: this.headers(at), signal, timeout: STREAM_IDLE_MS }, ok);
+        req.on('timeout', () => {
+          stalled = true;
+          req.destroy();
+        });
+        req.on('error', (e) => {
+          const why = cut();
+          fail(why ? new HttpError(why) : e);
+        });
+        req.end();
+      });
+      const status = res.statusCode ?? 0;
+      const location = res.headers.location;
+      if (status === 200) return { status, body: capped(res, maxBytes, cut) };
+      res.destroy();
+      if (status >= 300 && status < 400 && location) {
+        url = new URL(location, url);
+        continue;
+      }
+      const retryAfterMs = RETRY_STATUS.has(status) ? retryAfter(res.headers['retry-after'] ?? null) : undefined;
+      return { status, body: [], ...(retryAfterMs !== undefined && { retryAfterMs }) };
     }
     throw new HttpError(`Too many redirects: ${start.origin}${start.pathname}`);
   }
@@ -149,8 +213,8 @@ function retryAfter(header: string | null): number | undefined {
   return Number.isFinite(ms) ? Math.max(0, ms) : undefined;
 }
 
-async function readCapped(res: Response, maxBytes: number): Promise<string> {
-  if (!res.body) return '';
+async function readCapped(res: Response, maxBytes: number): Promise<Buffer> {
+  if (!res.body) return Buffer.alloc(0);
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -160,11 +224,26 @@ async function readCapped(res: Response, maxBytes: number): Promise<string> {
     size += value.byteLength;
     if (size > maxBytes) {
       await reader.cancel();
-      throw new HttpError(`Response exceeded ${maxBytes} bytes`);
+      throw new TooLargeError(`Response exceeded ${maxBytes} bytes`);
     }
     chunks.push(value);
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
+}
+
+// stopping early ends the loop below, which destroys the response. `cut` says why the body was cut off, if we did it
+async function* capped(body: AsyncIterable<Uint8Array>, maxBytes: number, cut?: () => string | undefined): AsyncGenerator<Uint8Array> {
+  let size = 0;
+  try {
+    for await (const chunk of body) {
+      size += chunk.byteLength;
+      if (size > maxBytes) throw new TooLargeError(`Response exceeded ${maxBytes} bytes`);
+      yield chunk;
+    }
+  } catch (e) {
+    const why = cut?.();
+    throw why ? new HttpError(why) : e;
+  }
 }
 
 /** undefined on 404, throws on anything else that isn't a 200 */

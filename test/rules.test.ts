@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { actionFor } from '../src/core/policy.js';
+import { actionFor, exitCodeFor } from '../src/core/policy.js';
 import { decide } from '../src/core/rules.js';
 import type { PackageFacts, RepoFacts, Subject } from '../src/core/types.js';
 
@@ -119,9 +119,21 @@ describe('repo rules', () => {
 
 describe('policy', () => {
   it('blocks risky verdicts only in block mode', () => {
-    assert.equal(actionFor('IMPERSONATION', 'warn'), 'warn');
-    assert.equal(actionFor('IMPERSONATION', 'block'), 'block');
-    assert.equal(actionFor('UNKNOWN', 'block'), 'warn');
-    assert.equal(actionFor('VERIFIED_OFFICIAL', 'block'), 'allow');
+    assert.equal(actionFor({ verdict: 'IMPERSONATION' }, 'warn'), 'warn');
+    assert.equal(actionFor({ verdict: 'IMPERSONATION' }, 'block'), 'block');
+    assert.equal(actionFor({ verdict: 'UNKNOWN' }, 'block'), 'warn');
+    assert.equal(actionFor({ verdict: 'VERIFIED_OFFICIAL' }, 'block'), 'allow');
+  });
+
+  it('stops a skill nobody can review in either mode, and exits 3 for it', () => {
+    for (const contents of ['blocked', 'unread'] as const) {
+      assert.equal(actionFor({ verdict: 'UNKNOWN', contents }, 'warn'), 'block');
+      assert.equal(exitCodeFor({ verdict: 'UNKNOWN', contents }), 3);
+    }
+    assert.equal(actionFor({ verdict: 'UNKNOWN', contents: 'warnings' }, 'block'), 'warn');
+    assert.equal(exitCodeFor({ verdict: 'UNKNOWN', contents: 'warnings' }), 2);
+    // a company's own skill is judged on who made it: what's flagged inside is a warning
+    assert.equal(actionFor({ verdict: 'VERIFIED_OFFICIAL', contents: 'warnings' }, 'block'), 'allow');
+    assert.equal(exitCodeFor({ verdict: 'VERIFIED_OFFICIAL', contents: 'warnings' }), 0);
   });
 });

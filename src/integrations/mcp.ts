@@ -5,6 +5,7 @@
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 import type { TrueOrigin } from '../core/engine.js';
+import { answerFor } from '../core/policy.js';
 import { displayPurl } from '../core/purl.js';
 import type { Verdict } from '../core/types.js';
 import { ManifestError } from './manifests.js';
@@ -18,22 +19,13 @@ const MAX_SCAN = 300;
 const MAX_LISTED = 60;
 const MAX_LINE = 1_000_000;
 
-const ANSWER: Record<Verdict['verdict'], string> = {
-  VERIFIED_OFFICIAL: 'OFFICIAL',
-  LIKELY_OFFICIAL: 'OFFICIAL',
-  UNKNOWN: "CAN'T CONFIRM",
-  SUSPICIOUS: 'NOT OFFICIAL',
-  IMPERSONATION: 'NOT OFFICIAL',
-  NOT_FOUND: "DOESN'T EXIST",
-};
-
 const TOOL = {
   name: 'verify_source',
   title: 'Verify official source',
   description:
-    'Checks whether packages, GitHub repos or websites are the official source, before you install, add, clone or download from them. ' +
+    'Checks whether packages, GitHub repos, websites or agent skills are the official source, before you install, add, clone or download from them. ' +
     'Catches typosquats, made-up package names and domains, made-up versions, forks, copies and look-alike sites, and says what the real one is. ' +
-    'Accepts npm names (axios, @scope/pkg@1.2.3), pypi:name==version, cargo:name@version, nuget:Name@version, maven:group:artifact@version, GitHub URLs and other https:// URLs.',
+    'Accepts npm names (axios, @scope/pkg@1.2.3), pypi:name==version, cargo:name@version, nuget:Name@version, maven:group:artifact@version, GitHub URLs, other https:// URLs, and skill:owner/repo#skill-name.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -42,7 +34,7 @@ const TOOL = {
         items: { type: 'string' },
         minItems: 1,
         maxItems: MAX_SOURCES,
-        description: 'Packages, GitHub repo URLs or site URLs to check, e.g. ["axios", "pypi:requests", "https://github.com/axios/axios", "https://pytorch.org"]',
+        description: 'Packages, GitHub repo URLs, site URLs or skills to check, e.g. ["axios", "pypi:requests", "https://github.com/axios/axios", "https://pytorch.org", "skill:anthropics/skills#pdf"]',
       },
       for: {
         type: 'string',
@@ -74,6 +66,7 @@ const SCAN_TOOL = {
 const INSTRUCTIONS =
   'Call verify_source before installing a package, adding a dependency, cloning a repo, or downloading software from a website. ' +
   'If the answer is NOT OFFICIAL or DOESN\'T EXIST, tell the user and use the official source it gives instead. ' +
+  'If it is BLOCKED or NOT CHECKED, the skill is not safe to install as it is: tell the user why. ' +
   'When the user asks to check a whole project, call scan_project.';
 
 type Id = string | number | null;
@@ -180,7 +173,7 @@ export class McpServer {
 const toolError = (text: string) => ({ content: [{ type: 'text', text }], isError: true });
 
 function summarize(v: Verdict): string {
-  const lines = [`${ANSWER[v.verdict]}  ${displayPurl(v.subject)}`, v.summary];
+  const lines = [`${answerFor(v)}  ${displayPurl(v.subject)}`, v.summary];
   if (v.canonical) lines.push(`Official source: ${displayPurl(v.canonical)}`);
   return lines.join('\n');
 }
