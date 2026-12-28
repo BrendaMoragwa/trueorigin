@@ -39,6 +39,7 @@ src/
     official.ts    the index of official skills: exact, older, removed, changed, claims
     sources.ts     reads and validates data/skills/verified-sources.json
     proof.ts       the two checks behind an official source: the company's site names the repo, its owner is a verified org
+    signature.ts   the pinned public key, and the check that the published index was signed with it
     hidden.ts      code nobody could see when reviewing: compiled, encoded, packed, invisible text
     behavior.ts    what scripts and instructions do: secrets sent out, remote shells, hiding actions from you
     installed.ts   the skills folders on this machine, for `scan --skills`
@@ -53,6 +54,7 @@ plugin/      the claude code plugin, built by `npm run build:plugin` (scripts/bu
 data/skills/verified-sources.json  companies whose skills count as official, with a proof page for each repo
 scripts/build-skill-index.mjs      checks each claim on that list, then fingerprints every skill in the repos that passed;
                                    run nightly by .github/workflows/skill-index.yml
+scripts/sign-skill-index.mjs       signs that index in the same workflow; scripts/new-index-key.mjs makes the key pair
 scripts/benchmark-skills.mjs       accuracy of the content rules on public labelled datasets (downloaded, never committed)
 scripts/eval-skills.mjs            the official skills, exact copies and one-line edits, end to end
 ```
@@ -67,7 +69,7 @@ Adapters only collect facts. All the judgement is in `core/rules.ts`, which is p
 
 A skill has no registry, so there's nothing to point at a repo and nothing for the repo to point back at. The identity check is a list instead: `data/skills/verified-sources.json` names companies and the repos their skills live in. Each entry is a claim, and the nightly build checks it two ways (ADR-0004): the proof page on the company's own website names the repo, and the repo's owner is a GitHub organization verified for the company's domain. Both make the repo official with no person involved, one makes it official with one-way proof, none leaves it out. A page that can't be read keeps its last answer for 7 days. An entry whose website looks like an earlier entry's waits for a maintainer. A repo marked `marketplace` also ships other people's plugins, and only the plugins whose manifest names the company count as theirs.
 
-`scripts/build-skill-index.mjs` turns that into `skills-index.json`: a digest of every skill folder, for every version in the repo's history, plus line sketches for spotting edited copies. A GitHub Action rebuilds it every night and pushes it to the `skill-index` branch, so main is never written to and a newly listed company needs no release. The GitHub lookups for the org proof happen here, in one batched request with the job's own token, never on the machine running a check. If a repo can't be read the build fails and yesterday's index stays up.
+`scripts/build-skill-index.mjs` turns that into `skills-index.json`: a digest of every skill folder, for every version in the repo's history, plus line sketches for spotting edited copies. A GitHub Action rebuilds it every night, signs it (`skills-index.signed`: the Ed25519 signature on the first line, then the JSON as it was signed) and pushes it to the `skill-index` branch, so main is never written to and a newly listed company needs no release. The GitHub lookups for the org proof happen here, in one batched request with the job's own token, never on the machine running a check. If a repo can't be read the build fails and yesterday's index stays up.
 
 A check goes like this:
 

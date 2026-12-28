@@ -7,7 +7,7 @@
 // GITHUB_TOKEN: any token will do, it only reads public data.
 //
 //   node scripts/build-skill-index.mjs [--sources data/skills/verified-sources.json] [--out skills-index.json]
-//        [--cache .cache/skill-index] [--previous yesterdays-index.json] [--proof-only]
+//        [--cache .cache/skill-index] [--previous yesterdays-skills-index.signed] [--proof-only]
 
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -20,6 +20,7 @@ import { encodeSketch, folderDigest, lineSketch, sampleOf } from '../dist/skills
 import { frontMatter } from '../dist/skills/frontmatter.js';
 import { AUTHOR, INDEX_SCHEMA, plainName } from '../dist/skills/official.js';
 import { backed, lookAlikes, namesRepo, orgProof, ownersQuery, siteProof } from '../dist/skills/proof.js';
+import { openSigned } from '../dist/skills/signature.js';
 import { approved, onSite, sourceProblems } from '../dist/skills/sources.js';
 
 const run = promisify(execFile);
@@ -210,10 +211,17 @@ async function suffixList() {
   return SuffixList.parse(await res.text());
 }
 
-/** repo -> proof in the index this build replaces. an index from an older schema has none */
+/** repo -> proof in the published index this build replaces. none on the first run, or from an older schema */
 async function previousProofs(file) {
   if (!file || !existsSync(file)) return new Map();
-  const old = JSON.parse(await readFile(file, 'utf8'));
+  let old;
+  try {
+    // it comes off a branch, so it gets the same check a user's machine gives it
+    old = JSON.parse(openSigned(await readFile(file, 'utf8')));
+  } catch (e) {
+    console.error(`${file}: not used (${e.message})`);
+    return new Map();
+  }
   return new Map(old.schema === INDEX_SCHEMA ? old.sources.map((s) => [s.repo, s.proof]) : []);
 }
 

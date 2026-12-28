@@ -11,19 +11,27 @@ import { addFile, emptySkill, LIMITS, readSkillDir, scanTarGz, type SkillFiles }
 import { frontMatter } from '../skills/frontmatter.js';
 import { inspect } from '../skills/hidden.js';
 import { OfficialSkills, parseIndex, plainName, type FetchedFrom } from '../skills/official.js';
+import { INDEX_KEYS, openSigned } from '../skills/signature.js';
 
 /** rebuilt every night from verified-sources.json, so a newly listed company needs no release */
-export const SKILL_INDEX_URL = 'https://raw.githubusercontent.com/BrendaMoragwa/trueorigin/skill-index/skills-index.json';
+export const SKILL_INDEX_URL = 'https://raw.githubusercontent.com/BrendaMoragwa/trueorigin/skill-index/skills-index.signed';
 
 // compressed. the biggest skill monorepos are a few hundred MB
 const MAX_DOWNLOAD = 512 * 1024 * 1024;
 const TOO_LARGE = 'the repo is too large to read in full';
 
-/** loads the index once per process. TRUEORIGIN_SKILL_INDEX can point at a local file (offline, tests) */
+/**
+ * loads the index once per process. the published one has to carry trueorigin's signature.
+ * TRUEORIGIN_SKILL_INDEX points at an index of your own (a file or a url: offline, tests), which is taken as it is
+ */
 export class SkillIndex {
   private loading?: Promise<OfficialSkills>;
 
-  constructor(private readonly http: HttpClient, private readonly location = process.env.TRUEORIGIN_SKILL_INDEX ?? SKILL_INDEX_URL) {}
+  constructor(
+    private readonly http: HttpClient,
+    private readonly location = process.env.TRUEORIGIN_SKILL_INDEX ?? SKILL_INDEX_URL,
+    private readonly keys = INDEX_KEYS,
+  ) {}
 
   load(): Promise<OfficialSkills> {
     this.loading ??= this.fetch().catch((e: unknown) => {
@@ -34,10 +42,16 @@ export class SkillIndex {
   }
 
   private async fetch(): Promise<OfficialSkills> {
-    if (!/^https:\/\//.test(this.location)) return parseIndex(await readFile(this.location, 'utf8'));
+    const text = /^https:\/\//.test(this.location) ? await this.download() : await readFile(this.location, 'utf8');
+    // plain json can only be an index someone pointed us at. anything else has to prove where it came from
+    const own = this.location !== SKILL_INDEX_URL && text.startsWith('{');
+    return parseIndex(own ? text : openSigned(text, this.keys));
+  }
+
+  private async download(): Promise<string> {
     const r = await this.http.get(this.location);
     if (r.status !== 200) throw new Error(`the list of official skills returned ${r.status}`);
-    return parseIndex(r.body);
+    return r.body;
   }
 }
 
