@@ -13,7 +13,7 @@ import { seal } from '../skills/fingerprint.js';
 import { frontMatter } from '../skills/frontmatter.js';
 import { inspect, type Inspection } from '../skills/hidden.js';
 import { KNOWN_BAD_RULE } from '../skills/known-bad.js';
-import { OfficialSkills, parseIndex, plainName, sourceOf, type FetchedFrom } from '../skills/official.js';
+import { offBranch, OfficialSkills, parseIndex, plainName, sourceOf, type FetchedFrom } from '../skills/official.js';
 import { INDEX_KEYS, openSigned } from '../skills/signature.js';
 
 /** rebuilt every night from verified-sources.json, so a newly listed company needs no release */
@@ -118,7 +118,8 @@ export class SkillAdapter implements SourceAdapter<SkillFacts> {
     });
     if (s.plugins) {
       const listed = repo && official?.sourceFor(repo);
-      facts.marketplace = listed ? { source: sourceOf(listed) } : official ? {} : { unchecked: true };
+      // the list vouches for a repo's default branch. anything else under its address may be someone else's
+      facts.marketplace = !listed ? (official ? {} : { unchecked: true }) : offBranch(s.version) ? { offBranch: sourceOf(listed) } : { source: sourceOf(listed) };
     }
     const from: FetchedFrom | undefined = repo && (s.version ? { repo, ref: s.version } : { repo });
     const parts = divide(tree, new Set(folders));

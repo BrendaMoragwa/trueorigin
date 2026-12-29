@@ -88,6 +88,26 @@ describe('output', () => {
       assert.ok(/^[\x20-\x7e\n]*$/.test(out), out);
     });
 
+    it('says who publishes a plugin marketplace above the table, since no row does', () => {
+      const market = verdict({
+        verdict: 'UNKNOWN',
+        subject: 'plugin:someone/market@next',
+        summary: "Can't confirm this is Example Co's plugin marketplace. Nothing hidden or harmful was found in its 2 skills.",
+        skills: [
+          { name: 'tasks', verdict: 'VERIFIED_OFFICIAL', contents: 'clear', why: 'official Example Co skill' },
+          { name: 'notes', verdict: 'VERIFIED_OFFICIAL', contents: 'clear', why: 'official Example Co skill' },
+        ],
+      });
+      assert.deepEqual(formatVerdict(market).split('\n').slice(0, 4), [
+        "CAN'T CONFIRM  plugin:someone/market@next",
+        "  Can't confirm this is Example Co's plugin marketplace. Nothing hidden or harmful was found in its 2 skills.",
+        '',
+        '  2 skills checked: 2 official.',
+      ]);
+      // a skills repo has no such line: its rows are the whole answer
+      assert.equal(formatVerdict({ ...market, subject: 'skill:someone/market' }).split('\n')[1], '  2 skills checked: 2 official.');
+    });
+
     it('counts the skills that were not read apart, in one row', () => {
       const unread = Array.from({ length: 1200 }, (_, i) => ({ name: `big-${i}`, verdict: 'UNKNOWN' as const, contents: 'unread' as const, why: 'the repo is too large to read in full' }));
       const out = formatVerdict({ ...repo, contents: 'unread', skills: [...repo.skills!, ...unread, { name: 'loader', verdict: 'UNKNOWN', contents: 'blocked', why: 'a script is stored in a form that hides what it does' }] });

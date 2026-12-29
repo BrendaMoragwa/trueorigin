@@ -96,8 +96,16 @@ const LOOKUPS_AFTER = 8;
 // between sources that published the same files, the better-backed one is the home of the skill
 const KIND_RANK: Record<SourceKind, number> = { company: 2, directory: 1, community: 0 };
 
-const FULL_SHA = /^[0-9a-f]{40}$/i;
+// what github's download address takes for "the default branch"
+const DEFAULT_REF = 'HEAD';
 const REPO = /^[a-z0-9-]+\/[a-z0-9._-]+$/;
+
+/**
+ * asked for by ref. only the default branch of a repo is its owner's for certain: under the same
+ * address github also serves pull requests (refs/pull/7/head) and the commits of forks, by an id of
+ * any length, and nothing about a ref says which of those it is
+ */
+export const offBranch = (ref: string | undefined): boolean => ref !== undefined && ref !== DEFAULT_REF;
 
 /** a plugin author's name as the index keeps it */
 export const AUTHOR = /^[A-Za-z0-9][A-Za-z0-9 .,&'()-]{0,59}$/;
@@ -222,8 +230,8 @@ export class OfficialSkills {
       const by = from.path === undefined ? undefined : src.others?.find(([dir]) => from.path === dir || from.path!.startsWith(`${dir}/`))?.[1];
       if (by) return { match: 'vendored', company: src.company, repo: src.repo, by };
       const own = exact && this.data.sources[exact.skill.source] === src ? exact : undefined;
-      // github serves a fork's commits under the parent repo's address, so a pinned commit only counts if we know it
-      if (from.ref && FULL_SHA.test(from.ref) && !own) return { match: 'unlisted-commit', company: src.company, repo: src.repo };
+      // asked for by ref, it only counts when its files are a version we know (see offBranch)
+      if (offBranch(from.ref) && !own) return { match: 'unlisted-ref', company: src.company, repo: src.repo };
       const base = { match: 'source', ...sourceOf(src), retired: src.state === 'retired', newer: this.newer(src) } as const;
       return own ? { ...base, version: own.state, date: own.date } : { ...base, version: 'unindexed' };
     }

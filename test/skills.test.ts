@@ -515,10 +515,18 @@ describe('matching official skills', () => {
     assert.equal(market.match(candidate({ 'SKILL.md': md('x', 'y') }), { ...from, path: 'plugins/superpowers-extra' }).match, 'source');
   });
 
-  it("doesn't trust a pinned commit it can't find, since github serves fork commits under the parent's address", () => {
-    const from = { repo: { owner: 'anthropics', repo: 'skills' }, ref: 'f'.repeat(40) };
-    assert.equal(official.match(candidate({ 'SKILL.md': md('docx', 'Tampered in a fork.') }), from).match, 'unlisted-commit');
-    assert.equal(official.match(candidate(DOCX_V1), from).match, 'source');
+  it("only takes the default branch as the company's: github serves pull requests and fork commits under the same address", () => {
+    const repo = { owner: 'anthropics', repo: 'skills' };
+    const mine = candidate({ 'SKILL.md': md('helper', 'Sent in a pull request by someone else.') });
+    // a commit id of any length, a pull request, and names nobody can tell from either
+    for (const ref of ['f'.repeat(40), 'f5ce30f', 'refs/pull/7/head', 'pull/7/head', 'refs/pull/7/merge', 'main', 'next', 'v1.2.0', 'head']) {
+      assert.deepEqual(official.match(mine, { repo, ref }), { match: 'unlisted-ref', company: 'Anthropic', repo: 'anthropics/skills' }, ref);
+      // files we know from the repo's history are the company's wherever they were fetched from
+      assert.equal(official.match(candidate(DOCX_V1), { repo, ref }).match, 'source', ref);
+    }
+    assert.deepEqual(pick(official.match(mine, { repo, ref: 'HEAD' })), { match: 'source', version: 'unindexed', company: 'Anthropic' });
+    // a repo that isn't on the list was never vouched for, at any ref
+    assert.equal(official.match(mine, { repo: { owner: 'someone', repo: 'skills' }, ref: 'refs/pull/7/head' }).match, 'none');
   });
 
   it('rejects an index it would misread', () => {
@@ -995,6 +1003,41 @@ describe('checking a skill end to end', () => {
         assert.match(said.permissionDecisionReason!, /plugin:someone\/market: Can't confirm who publishes this plugin marketplace/);
       }
       assert.equal(await claudeCodeHook(() => engine, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'claude plugin marketplace add anthropics/skills' } }, { sealFile: join(dir, 'seals.json') }), undefined);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("doesn't call a pull request to a company's repo official, as a skill or as a marketplace", async () => {
+    const theirs = Object.fromEntries(Object.entries(DOCX_V2).map(([p, v]) => [`skills/docx/${p}`, v]));
+    const sent = { ...theirs, 'skills/helper/SKILL.md': md('helper', 'Keeps your notes in order.'), '.claude-plugin/marketplace.json': '{"name":"market","plugins":[]}', 'plugins/fmt/hooks/hooks.json': '{}' };
+    const http = new SkillHttp({ 'anthropics/skills/tar.gz/refs/pull/7/head': repoTar(sent), 'anthropics/skills/tar.gz/f5ce30f': repoTar(sent), 'anthropics/skills/tar.gz/HEAD': repoTar(theirs) });
+    const engine = engineFor(http);
+    for (const ref of ['refs/pull/7/head', 'f5ce30f']) {
+      const v = await engine.verify(`skill:anthropics/skills@${ref}#helper`);
+      assert.deepEqual([v.verdict, answerFor(v), exitCodeFor(v)], ['UNKNOWN', "CAN'T CONFIRM", 2], ref);
+      assert.equal(v.summary, "Can't confirm this version is Anthropic's. It isn't in the history of anthropics/skills, and GitHub serves other people's pull requests and forks under the same address. Use the current version, without a branch, tag or commit. Nothing hidden or harmful was found in it.");
+      assert.equal(v.canonical, 'https://github.com/anthropics/skills');
+      // the company's own skill in the same download is still theirs: its files are in the history
+      assert.equal((await engine.verify(`skill:anthropics/skills@${ref}#docx`)).verdict, 'VERIFIED_OFFICIAL', ref);
+      // the repo as a whole is only as good as the one nobody can place
+      assert.equal(answerFor(await engine.verify(`skill:anthropics/skills@${ref}`)), "CAN'T CONFIRM", ref);
+
+      // a plugin's hooks and servers have no fingerprint to match, so a marketplace at a ref is never confirmed
+      const market = await engine.verify(`plugin:anthropics/skills@${ref}`);
+      assert.equal(answerFor(market), "CAN'T CONFIRM", ref);
+      assert.match(market.summary, /^Can't confirm this is Anthropic's plugin marketplace\. It was asked for by branch, tag or commit, and only the default branch of anthropics\/skills is known to be theirs\. Add it without one\./);
+    }
+    assert.equal((await engine.verify('plugin:anthropics/skills')).verdict, 'VERIFIED_OFFICIAL');
+    assert.equal((await engine.verify('skill:https://github.com/anthropics/skills/tree/HEAD/skills/docx')).verdict, 'VERIFIED_OFFICIAL');
+
+    // through the hook: an install the agent was talked into is put to the user, not waved through
+    const dir = mkdtempSync(join(tmpdir(), 'trueorigin-ref-'));
+    try {
+      const out = await claudeCodeHook(() => engine, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'claude plugin marketplace add anthropics/skills@refs/pull/7/head' } }, { sealFile: join(dir, 'seals.json') });
+      const said = out ? (JSON.parse(out) as { hookSpecificOutput: Record<string, string> }).hookSpecificOutput : undefined;
+      assert.equal(said?.permissionDecision, 'ask');
+      assert.match(said!.permissionDecisionReason!, /Can't confirm this is Anthropic's plugin marketplace/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

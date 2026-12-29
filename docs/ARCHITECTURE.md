@@ -109,7 +109,7 @@ A skill result has two parts, and they're decided apart. The verdict says who ma
 
 Who made it:
 
-- From a listed company (downloaded from their repo, or the same files as a version they published): official.
+- From a listed company (downloaded from their repo's default branch, or the same files as a version they published): official. Downloaded from their repo at a branch, tag, commit or pull request, with files the index doesn't know: `UNKNOWN`, because GitHub serves pull requests and fork commits under the parent repo's address (ADR-0005, rule 10).
 - From a repo a plugin directory points at: `LIKELY_OFFICIAL`, as one-way proof, naming the directory.
 - From a community repo, or the same files as one of its skills: `UNKNOWN`, naming the repo with its stars and age.
 - A changed copy of a listed skill: `IMPERSONATION`, with the official one as `canonical`. Of a community skill from a repo with 1,000 stars or more: `SUSPICIOUS`, with the home repo as `canonical`; from a smaller repo, `UNKNOWN` with a warning, since that is as likely a fork. For a folder on disk it's `UNKNOWN` with a warning in every case: there's no distributor to blame, and the change may be the user's own edit or the company's app syncing a newer version.
