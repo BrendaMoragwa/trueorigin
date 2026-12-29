@@ -6,6 +6,8 @@ Checks whether a package, repo, website or agent skill is the official source be
 
 Website: https://brendamoragwa.github.io/trueorigin/
 
+**Status: public beta.** Every answer comes from fixed rules that are covered by tests, so the same input always gets the same answer. The project is new, so run it alongside the checks you already use, not in place of them. Known gaps are listed under [Limitations](#limitations). If an answer looks wrong, please [open an issue](https://github.com/BrendaMoragwa/trueorigin/issues).
+
 AI agents install packages and clone repos all the time, sometimes from names they made up. Attackers know this and publish typosquats, register hallucinated names, and push look-alike copies of popular repos to GitHub. Most supply chain tools check that a package matches the repo it *claims*. trueorigin checks whether that claim is true in the first place.
 
 ```
@@ -208,7 +210,7 @@ A few details:
 - A skill from a company on the list stays OFFICIAL even when something in it would be flagged. That's shown as a warning. Official means it's theirs, not that it's safe. A skill from a directory-listed or community repo doesn't get that: hidden or harmful contents block it like anyone else's. A match with a reported skill blocks it from anywhere, a company included.
 - A changed copy in a folder on disk is CAN'T CONFIRM with a warning, not NOT OFFICIAL. Apps sync their own skills to disk, and people edit the ones they use. Hidden or harmful code in a folder still makes it BLOCKED.
 - Every skill in a repo is checked, however many there are. The archive is read as it streams in, up to 512 MB compressed, and up to 200 MB of files are held in memory. In a repo bigger than that, the skills that didn't fit are NOT CHECKED and the answer says how many. Name one with `#name` and only its files are kept, so it gets read. If GitHub sends nothing for 30 seconds, or the download takes over 5 minutes, the check stops and says why.
-- When the install wrapper checks a skill from GitHub, it installs the exact commit it checked, so a push in between can't swap the files.
+- When the install wrapper checks a skill from GitHub, it installs the exact commit it checked, so a push in between can't swap the files. The skills CLI writes that commit to its lock file as a pin, so `skills update` leaves the skill where it is. To get a newer version, run the same install through the wrapper again: it checks the new files and moves the pin.
 
 ### Accuracy
 
