@@ -1,0 +1,94 @@
+name: skill index
+
+# every night and whenever the list changes: checks each claim on the list (the company's page still
+# names the repo, the repo's owner is a verified organization on the company's site), then rebuilds
+# the fingerprints of every official skill and signs the result. it goes to the skill-index branch,
+# where the checker downloads it and refuses it without the signature. main is never written to.
+# a pull request that changes the list only gets its claims checked.
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  push:
+    branches: [main]
+    paths: [data/skills/verified-sources.json, scripts/build-skill-index.mjs, src/skills/**]
+  pull_request:
+    paths: [data/skills/verified-sources.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: skill-index
+  cancel-in-progress: false
+
+jobs:
+  # runs the pull request's own copy of the script, so it gets the read-only token and nothing else
+  claims:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      # fails if an entry has no proof at all, or looks like an earlier entry and nobody approved it
+      - run: node scripts/build-skill-index.mjs --proof-only
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  build:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # the signing key lives in this environment, which only hands it to runs from main
+    environment: skill-index
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      # the last answer for any proof page that can't be read tonight. there is none on the very first run
+      - name: yesterday's index
+        run: curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/skill-index/skills-index.signed" -o "$RUNNER_TEMP/previous.signed" || echo "no earlier index"
+      # a repo that can't be read fails the build, so yesterday's index stays up instead of one with gaps
+      - run: node scripts/build-skill-index.mjs --out "$RUNNER_TEMP/skills-index.json" --cache "$RUNNER_TEMP/skill-cache" --previous "$RUNNER_TEMP/previous.signed"
+        env:
+          # read-only use: asks github who owns each repo. the publish step below is the only one that writes
+          GITHUB_TOKEN: ${{ github.token }}
+      # the key is in this step's environment only, not the build's, which reads other people's repos and pages
+      - name: sign
+        run: node scripts/sign-skill-index.mjs "$RUNNER_TEMP/skills-index.json" "$RUNNER_TEMP/skills-index.signed"
+        env:
+          SKILL_INDEX_KEY: ${{ secrets.SKILL_INDEX_KEY }}
+      - name: publish to the skill-index branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global user.name "skill-index"
+          git config --global user.email "skill-index@users.noreply.github.com"
+          git clone --quiet --depth 1 --branch skill-index "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$RUNNER_TEMP/out" \
+            || { git init --quiet -b skill-index "$RUNNER_TEMP/out" && git -C "$RUNNER_TEMP/out" remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"; }
+          # only the contents decide whether there's anything new: the build time changes every run.
+          # the published file is the signature on line 1, then the json
+          if [ -f "$RUNNER_TEMP/out/skills-index.signed" ] && cmp -s <(tail -n +2 "$RUNNER_TEMP/out/skills-index.signed" | jq -S 'del(.built)') <(jq -S 'del(.built)' "$RUNNER_TEMP/skills-index.json"); then
+            echo "no changes"
+            exit 0
+          fi
+          cp "$RUNNER_TEMP/skills-index.signed" "$RUNNER_TEMP/out/skills-index.signed"
+          git -C "$RUNNER_TEMP/out" add skills-index.signed
+          git -C "$RUNNER_TEMP/out" commit --quiet -m "skill index from ${GITHUB_SHA::7}"
+          git -C "$RUNNER_TEMP/out" push --quiet origin skill-index

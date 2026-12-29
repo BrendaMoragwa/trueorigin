@@ -2,16 +2,23 @@
 export type RegistryId = PackageEcosystem | 'gem' | 'composer';
 
 export type PackageEcosystem = 'npm' | 'pypi' | 'cargo' | 'nuget' | 'maven';
-export type Ecosystem = PackageEcosystem | 'github' | 'site';
+export type Ecosystem = PackageEcosystem | 'github' | 'site' | 'skill';
 
 export interface Subject {
   ecosystem: Ecosystem;
-  /** package name, "owner/repo" for github, the (punycode) host for a site */
+  /** package name, "owner/repo" for github and skills, the (punycode) host for a site, a folder for a local skill */
   name: string;
+  /** package version, or for skills the git ref */
   version?: string;
   input: string;
   /** sites only: the package or repo the site should belong to (--for) */
   for?: string;
+  /** skills only: which skill, by name or by path in the repo */
+  skill?: string;
+  /** skills only: `name` is a folder on this machine */
+  local?: boolean;
+  /** skills only: `name` is a host we have no way to read skills from */
+  elsewhere?: boolean;
 }
 
 /** github repo, lowercased */
@@ -50,6 +57,30 @@ export interface Decision {
   canonical?: string;
   summary: string;
   evidence: Evidence[];
+  /** a skill from github: the commit that was checked, so an install can be held to it */
+  commit?: string;
+  /** skills only: what reading it found */
+  contents?: Contents;
+  /** the summary in its parts, when it has them: what happened, why, and what the user can do about it */
+  parts?: { what: string; why: string; next: string };
+  /** a repo of several skills: one row each, worst first */
+  skills?: SkillRow[];
+}
+
+/**
+ * what reading a skill found. kept apart from the verdict on purpose: the verdict says who made it,
+ * and a skill nobody can vouch for isn't a fake. blocked: part of it is hidden or does harm.
+ * unread: none of it could be read, so nothing is known about it.
+ */
+export type Contents = 'clear' | 'warnings' | 'blocked' | 'unread';
+
+export interface SkillRow {
+  name: string;
+  verdict: VerdictLevel;
+  contents: Contents;
+  /** a few words, e.g. "changed copy of Anthropic's skill" */
+  why: string;
+  canonical?: string;
 }
 
 /** public output. bump schemaVersion on breaking changes */
@@ -218,7 +249,81 @@ export interface SiteFacts {
   errors: string[];
 }
 
-export type Facts = PackageFacts | RepoFacts | SiteFacts;
+/** what backs a repo on the list as a company's own. site and org together need no person (docs/adr/0004) */
+export interface SourceProof {
+  /** host of the company's page that names the repo */
+  site?: string;
+  /** that page couldn't be read since this day (yyyy-mm-dd), so `site` is the last answer we got */
+  unread?: string;
+  /** website of the verified GitHub organization that owns the repo */
+  org?: string;
+  /** a maintainer vouched for it by hand */
+  approved?: true;
+}
+
+/** how a skill relates to the official skills we know */
+export type SkillOrigin =
+  /** fetched straight from a company's own repo on the list */
+  | { match: 'source'; company: string; repo: string; proof: SourceProof; retired: boolean; newer: string[]; version?: SkillVersionState; date?: string }
+  /** every file matches a version a company published */
+  | { match: 'exact'; company: string; repo: string; path: string; proof: SourceProof; version: SkillVersionState; date: string; newer: string[] }
+  /** matches a fingerprint the company publishes on its own website */
+  | { match: 'site'; company: string; host: string }
+  /** close to an official skill, but not the same */
+  | { match: 'changed'; company: string; repo: string; path: string; date: string; changed: string[]; added: string[]; missing: string[] }
+  /** says it's from a company on the list, and matches nothing that company published */
+  | { match: 'claims'; company: string; repo?: string }
+  /** in a company's repo, but inside a plugin whose manifest names someone else as the author */
+  | { match: 'vendored'; company: string; repo: string; by: string }
+  /** a pinned commit in an official repo that isn't in its history: github serves fork commits under the parent's address */
+  | { match: 'unlisted-commit'; company: string; repo: string }
+  | { match: 'none'; sameNameAs?: { company: string; repo: string; path: string } }
+  | { match: 'unchecked'; reason: string };
+
+export type SkillVersionState = 'current' | 'older' | 'removed' | 'retired' | 'unindexed';
+
+export interface SkillFinding {
+  rule: string;
+  kind: 'hidden' | 'harmful' | 'concern' | 'note';
+  what: string;
+  file: string;
+  line?: number;
+  more: number;
+}
+
+export interface SkillReport {
+  /** folder inside the repo, "" for the top */
+  path: string;
+  /** from the front matter, or the folder name. letters, digits and dashes only */
+  name: string;
+  files: number;
+  scripts: number;
+  findings: SkillFinding[];
+  bundled: string[];
+  origin: SkillOrigin;
+  /** why it wasn't read in full. nothing was looked for in the part that was */
+  unread?: string;
+}
+
+export interface SkillFacts {
+  kind: 'skill';
+  /** github source, when it came from one */
+  repo?: RepoRef;
+  /** what was asked for: a tag, branch or commit */
+  ref?: string;
+  /** the commit that was actually checked */
+  commit?: string;
+  /** the repo (or folder) was there */
+  exists: boolean;
+  /** the skill asked for, when one was named and it isn't there */
+  missing?: string;
+  skills: SkillReport[];
+  /** the source is there, but none of it could be read: it's on a host we can't read, or too big to download */
+  unreadable?: { why: 'host'; host: string } | { why: 'size' };
+  errors: string[];
+}
+
+export type Facts = PackageFacts | RepoFacts | SiteFacts | SkillFacts;
 
 export interface HttpResult {
   status: number;
@@ -227,6 +332,8 @@ export interface HttpResult {
 
 export interface HttpClient {
   get(url: string): Promise<HttpResult>;
+  /** raw bytes as they arrive, never cached (tarballs). optional: only the skill check needs it */
+  getStream?(url: string, maxBytes: number): Promise<{ status: number; body: AsyncIterable<Uint8Array> | Iterable<Uint8Array> }>;
 }
 
 export interface SourceAdapter<F extends Facts = Facts> {

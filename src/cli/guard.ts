@@ -2,8 +2,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { delimiter, dirname, extname, join } from 'node:path';
 import type { TrueOrigin } from '../core/engine.js';
-import { actionFor, type Mode } from '../core/policy.js';
-import { commandTargets, toolName } from '../integrations/commands.js';
+import { actionFor, unreviewable, type Mode } from '../core/policy.js';
+import { commandTargets, pinSkillInstall, toolName } from '../integrations/commands.js';
 import { installInputs } from '../integrations/manifests.js';
 import { c, formatVerdict } from './format.js';
 
@@ -15,6 +15,8 @@ export interface InstallReview {
   flagged: number;
   /** what to print, already formatted */
   lines: string[];
+  /** commits the skills were checked at */
+  commits: string[];
 }
 
 /** `trueorigin pip install requests` & co: check what would be installed, then run the command as normal */
@@ -24,7 +26,11 @@ export async function guardInstall(engine: TrueOrigin, argv: string[], mode: Mod
     process.stderr.write(`${review.lines.join('\n')}\n`);
     if (review.blocked) return 1;
   }
-  return run(argv);
+  // install the commit that was read, not whatever the branch points at a moment later
+  const [commit, ...other] = review?.commits ?? [];
+  const pinned = commit && !other.length ? pinSkillInstall(argv, commit) : undefined;
+  if (pinned) process.stderr.write(`${c.dim(`trueorigin: installing commit ${commit!.slice(0, 12)}, the one that was checked`)}\n`);
+  return run(pinned ?? argv);
 }
 
 /** undefined when the command doesn't install anything (npm run, pip list, ...) */
@@ -36,22 +42,38 @@ export async function reviewInstall(engine: TrueOrigin, argv: readonly string[],
   const lines = [c.dim(`trueorigin: checked ${inputs.length} source${inputs.length === 1 ? '' : 's'}`)];
   let blocked = 0;
   let flagged = 0;
+  // skills, stopped whatever the mode: the check failed, or it found one nobody can review
+  let unchecked = 0;
+  let unreviewed = 0;
+  const commits = new Set<string>();
   for (const [i, r] of results.entries()) {
+    if (!(r instanceof Error) && r.commit) commits.add(r.commit);
     if (r instanceof Error) {
-      flagged++;
-      lines.push(`${c.yellow('warn')}  ${inputs[i]}: could not verify (${r.message})`);
+      // a skill can be made too big to check on purpose: one we couldn't read isn't installed
+      if (inputs[i]!.startsWith('skill:')) {
+        unchecked++;
+        lines.push(`${c.red('stop')}  ${inputs[i]}: could not check it (${r.message})`);
+      } else {
+        flagged++;
+        lines.push(`${c.yellow('warn')}  ${inputs[i]}: could not verify (${r.message})`);
+      }
       continue;
     }
-    const action = actionFor(r.verdict, mode);
+    const action = actionFor(r, mode);
     if (action === 'allow') continue;
-    if (action === 'block') blocked++;
-    else flagged++;
+    if (action === 'warn') flagged++;
+    else if (unreviewable(r)) unreviewed++;
+    else blocked++;
     lines.push(formatVerdict(r, { evidence: false })); // keep install output short
   }
 
+  blocked += unchecked + unreviewed;
   lines.push(c.dim(`trueorigin: ${results.length - blocked - flagged} ok, ${flagged} warning(s), ${blocked} blocked`));
-  if (blocked) lines.push(c.red(`Stopped before running ${argv[0]}. Run \`trueorigin check <name>\` for details, or retry without --block.`));
-  return { checked: inputs.length, blocked, flagged, lines };
+  // leaving --block off doesn't get a skill past these two, so they don't suggest it
+  if (unreviewed) lines.push(c.red(`Stopped before running ${argv[0]}: a skill is only installed once it has been read, with nothing hidden or harmful in it. Run \`trueorigin check <name>\` for details.`));
+  else if (unchecked) lines.push(c.red(`Stopped before running ${argv[0]}: a skill could not be checked. Try again later, or run ${argv[0]} yourself if you trust it.`));
+  else if (blocked) lines.push(c.red(`Stopped before running ${argv[0]}. Run \`trueorigin check <name>\` for details, or retry without --block.`));
+  return { checked: inputs.length, blocked, flagged, lines, commits: [...commits] };
 }
 
 function run(argv: readonly string[]): Promise<number> {

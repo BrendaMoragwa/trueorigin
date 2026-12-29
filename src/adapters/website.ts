@@ -103,7 +103,7 @@ export class SiteAdapter implements SourceAdapter<SiteFacts> {
   // --for: the package or repo has to check out first, or a typo in it would vouch for a fake
   private async asked(input: string, f: SiteFacts, psl: SuffixList, soft: Soft): Promise<SiteProject | undefined> {
     const s = parseSubject(input);
-    if (s.ecosystem === 'site') throw new InputError(`--for takes a package or repo, not a site: ${input}`);
+    if (s.ecosystem === 'site' || s.ecosystem === 'skill') throw new InputError(`--for takes a package or repo, not a ${s.ecosystem}: ${input}`);
     const v = await this.verify(input);
     if (!isOfficial(v.verdict)) {
       f.forRejected = `${displayPurl(v.subject)} isn't official itself: ${v.summary}`;

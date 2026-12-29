@@ -34,6 +34,13 @@ describe('http hardening', () => {
     await assert.rejects(new FetchHttpClient({ fetch: fn }).get('https://api.github.com/repos/a/b'), /non-allowlisted/);
   });
 
+  it('checks tarball downloads against the same list, before connecting', async () => {
+    const http = new FetchHttpClient();
+    for (const bad of ['https://evil.com/x.tar.gz', 'http://codeload.github.com/a/b/tar.gz/HEAD']) {
+      await assert.rejects(http.getStream(bad, 1024), /non-allowlisted/, bad);
+    }
+  });
+
   it('caps response size', async () => {
     const { fn } = fakeFetch(() => new Response('x'.repeat(2048)));
     await assert.rejects(new FetchHttpClient({ fetch: fn, maxBytes: 1024 }).get('https://api.deps.dev/v3/x'), /exceeded/);

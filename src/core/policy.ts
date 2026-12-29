@@ -1,33 +1,52 @@
-import type { VerdictLevel } from './types.js';
+import type { Contents, Decision, VerdictLevel } from './types.js';
 
 export type Mode = 'warn' | 'block';
 export type Action = 'allow' | 'warn' | 'block';
 
-export function actionFor(verdict: VerdictLevel, mode: Mode): Action {
-  switch (verdict) {
-    case 'VERIFIED_OFFICIAL':
-    case 'LIKELY_OFFICIAL':
-      return 'allow';
-    case 'UNKNOWN':
-      return 'warn';
-    default:
-      return mode === 'block' ? 'block' : 'warn';
-  }
+/** what gets acted on: who made it, and for a skill what reading it found */
+export type Outcome = Pick<Decision, 'verdict' | 'contents'>;
+
+/** the one answer people see. the detailed levels stay in --details and --json */
+export type Answer = 'OFFICIAL' | "CAN'T CONFIRM" | 'NOT OFFICIAL' | "DOESN'T EXIST" | 'BLOCKED' | 'NOT CHECKED';
+
+const IDENTITY: Record<VerdictLevel, number> = { VERIFIED_OFFICIAL: 0, LIKELY_OFFICIAL: 1, UNKNOWN: 2, NOT_FOUND: 3, SUSPICIOUS: 4, IMPERSONATION: 5 };
+const CONTENTS: Record<Contents, number> = { clear: 0, warnings: 1, unread: 2, blocked: 3 };
+
+export const isOfficial = (v: VerdictLevel): boolean => IDENTITY[v] <= IDENTITY.LIKELY_OFFICIAL;
+const isFake = (v: VerdictLevel): boolean => IDENTITY[v] >= IDENTITY.NOT_FOUND;
+
+/** a skill nobody can review: part of it is hidden or harmful, or it couldn't be read */
+export const unreviewable = (r: Outcome): boolean => r.contents === 'blocked' || r.contents === 'unread';
+
+/** nothing should be installed on this result */
+export const stops = (r: Outcome): boolean => isFake(r.verdict) || unreviewable(r);
+
+export function actionFor(r: Outcome, mode: Mode): Action {
+  // --block is about fakes. a skill that can't be reviewed is stopped with or without it
+  if (unreviewable(r)) return 'block';
+  if (isOfficial(r.verdict)) return 'allow';
+  return mode === 'block' && isFake(r.verdict) ? 'block' : 'warn';
 }
 
-const SEVERITY: Record<VerdictLevel, number> = {
-  VERIFIED_OFFICIAL: 0,
-  LIKELY_OFFICIAL: 0,
-  UNKNOWN: 2,
-  SUSPICIOUS: 3,
-  IMPERSONATION: 3,
-  NOT_FOUND: 3,
-};
+// 0 official, 2 can't confirm, 3 stopped (1 is reserved for errors)
+export const exitCodeFor = (r: Outcome): number => (stops(r) ? 3 : isOfficial(r.verdict) ? 0 : 2);
 
-// 0 official, 2 unknown, 3 risky (1 is reserved for errors)
-export const exitCodeFor = (v: VerdictLevel): number => SEVERITY[v];
+/**
+ * "not official" is only ever said about who made something. a skill from someone we can't place
+ * isn't a fake, so when one is stopped the answer says why instead: blocked, or not checked
+ */
+export function answerFor(r: Outcome): Answer {
+  if (r.verdict === 'NOT_FOUND') return "DOESN'T EXIST";
+  if (isFake(r.verdict)) return 'NOT OFFICIAL';
+  if (r.contents === 'blocked') return 'BLOCKED';
+  if (r.contents === 'unread') return 'NOT CHECKED';
+  return isOfficial(r.verdict) ? 'OFFICIAL' : "CAN'T CONFIRM";
+}
 
-// for lists of results: worst first
-const RANK: Record<VerdictLevel, number> = { IMPERSONATION: 0, SUSPICIOUS: 1, NOT_FOUND: 2, UNKNOWN: 3, LIKELY_OFFICIAL: 4, VERIFIED_OFFICIAL: 4 };
-export const byRisk = (a: VerdictLevel, b: VerdictLevel): number => RANK[a] - RANK[b];
-export const isOfficial = (v: VerdictLevel): boolean => RANK[v] === 4;
+export const worse = (a: Contents, b: Contents): Contents => (CONTENTS[b] > CONTENTS[a] ? b : a);
+
+/** higher is worse: who made it counts first, then what was found inside */
+export const risk = (r: Outcome): number => IDENTITY[r.verdict] * 4 + CONTENTS[r.contents ?? 'clear'];
+
+/** for sorting, worst first */
+export const byRisk = (a: Outcome, b: Outcome): number => risk(b) - risk(a);

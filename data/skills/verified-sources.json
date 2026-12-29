@@ -1,0 +1,381 @@
+{
+  "about": "Where the real skills live. Each entry is a claim: this repo belongs to this company, and \"proof\" is a page on the company's own website that names it. Nobody has to sign off on a claim. The nightly index build checks each one two ways: the proof page still names the repo, and the repo's owner is a GitHub organization verified for one of the company's websites. Both hold: official. One holds: official with one-way proof. Neither: left out. approved_by and approved_on are a maintainer's override for the exceptions, on a repo (to vouch for one with one-way proof) or on a company (when its website looks like one listed earlier). Official does not mean safe. state: current or retired. marketplace: true for a repo that also ships other people's plugins; only plugins whose manifest names the company count as theirs. See docs/adr/0004-two-way-proof.md.",
+  "entries": [
+    {
+      "company": "Aave",
+      "websites": [
+        "aave.com"
+      ],
+      "repos": [
+        {
+          "repo": "aave/skills",
+          "state": "current",
+          "proof": "https://www.aave.com/docs/mcp/skills"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Anthropic",
+      "websites": [
+        "claude.com",
+        "anthropic.com"
+      ],
+      "repos": [
+        {
+          "repo": "anthropics/skills",
+          "state": "current",
+          "proof": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview",
+          "approved_by": "Bresh",
+          "approved_on": "2026-12-27"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Antithesis",
+      "websites": [
+        "antithesis.com"
+      ],
+      "repos": [
+        {
+          "repo": "antithesishq/antithesis-plugin",
+          "state": "current",
+          "proof": "https://antithesis.com/docs/ai/skills/"
+        },
+        {
+          "repo": "antithesishq/antithesis-skills",
+          "state": "retired",
+          "proof": "https://antithesis.com/docs/ai/skills/"
+        }
+      ],
+      "index": null,
+      "note": "The proof page now names antithesis-plugin only. The old repo says it was superseded by it, but no page on antithesis.com names the old one today."
+    },
+    {
+      "company": "Apify",
+      "websites": [
+        "apify.com"
+      ],
+      "repos": [
+        {
+          "repo": "apify/agent-skills",
+          "state": "current",
+          "proof": "https://docs.apify.com/agents/skills"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Apollo GraphQL",
+      "websites": [
+        "apollographql.com"
+      ],
+      "repos": [
+        {
+          "repo": "apollographql/skills",
+          "state": "current",
+          "proof": "https://www.apollographql.com/docs/graphos/resources/apollo-skills"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Auth0",
+      "websites": [
+        "auth0.com"
+      ],
+      "repos": [
+        {
+          "repo": "auth0/agent-skills",
+          "state": "current",
+          "proof": "https://auth0.com/docs/quickstart/agent-skills"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Amazon Web Services",
+      "websites": [
+        "aws.amazon.com"
+      ],
+      "repos": [
+        {
+          "repo": "aws/agent-toolkit-for-aws",
+          "state": "current",
+          "proof": "https://aws.amazon.com/products/developer-tools/agent-toolkit-for-aws/"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Axiom",
+      "websites": [
+        "axiom.co"
+      ],
+      "repos": [
+        {
+          "repo": "axiomhq/skills",
+          "state": "current",
+          "proof": "https://axiom.co/docs/console/intelligence/skills"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Base",
+      "websites": [
+        "base.org"
+      ],
+      "repos": [
+        {
+          "repo": "base/skills",
+          "state": "current",
+          "proof": "https://docs.base.org/get-started/resources-for-ai-agents"
+        }
+      ],
+      "index": {
+        "url": "https://docs.base.org/.well-known/agent-skills/index.json"
+      }
+    },
+    {
+      "company": "Better Auth",
+      "websites": [
+        "better-auth.com"
+      ],
+      "repos": [
+        {
+          "repo": "better-auth/skills",
+          "state": "current",
+          "proof": "https://better-auth.com/docs/ai-resources/skills"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Bitwarden",
+      "websites": [
+        "bitwarden.com"
+      ],
+      "repos": [
+        {
+          "repo": "bitwarden/ai-plugins",
+          "state": "current",
+          "proof": "https://contributing.bitwarden.com/getting-started/tools/claude-code/"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Box",
+      "websites": [
+        "box.com"
+      ],
+      "repos": [
+        {
+          "repo": "box/skills",
+          "state": "current",
+          "proof": "https://developer.box.com/ai/agent-skills"
+        }
+      ],
+      "index": null,
+      "note": "skills.sh still lists the old name, box-for-ai. That address now opens box/skills."
+    },
+    {
+      "company": "Brave",
+      "websites": [
+        "brave.com"
+      ],
+      "repos": [
+        {
+          "repo": "brave/brave-search-skills",
+          "state": "current",
+          "proof": "https://api-dashboard.search.brave.com/documentation/resources/skills"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Browser Use",
+      "websites": [
+        "browser-use.com"
+      ],
+      "repos": [
+        {
+          "repo": "browser-use/browser-use",
+          "state": "current",
+          "proof": "https://docs.browser-use.com/open-source/skills"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Browserbase",
+      "websites": [
+        "browserbase.com"
+      ],
+      "repos": [
+        {
+          "repo": "browserbase/skills",
+          "state": "current",
+          "proof": "https://docs.browserbase.com/integrations/skills/introduction"
+        }
+      ],
+      "index": {
+        "url": "https://docs.browserbase.com/.well-known/agent-skills/index.json"
+      }
+    },
+    {
+      "company": "Callstack",
+      "websites": [
+        "callstack.com"
+      ],
+      "repos": [
+        {
+          "repo": "callstackincubator/agent-skills",
+          "state": "current",
+          "proof": "https://www.callstack.com/blog/announcing-codex-plugins-for-react-native-development"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Clerk",
+      "websites": [
+        "clerk.com"
+      ],
+      "repos": [
+        {
+          "repo": "clerk/skills",
+          "state": "current",
+          "proof": "https://clerk.com/docs/guides/ai/skills"
+        }
+      ],
+      "index": {
+        "url": "https://clerk.com/.well-known/agent-skills/index.json"
+      }
+    },
+    {
+      "company": "ClickHouse",
+      "websites": [
+        "clickhouse.com"
+      ],
+      "repos": [
+        {
+          "repo": "clickhouse/agent-skills",
+          "state": "current",
+          "proof": "https://clickhouse.com/docs/concepts/features/interfaces/mcp"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Microsoft",
+      "websites": [
+        "microsoft.com"
+      ],
+      "repos": [
+        {
+          "repo": "microsoft/skills",
+          "state": "current",
+          "proof": "https://learn.microsoft.com/en-us/sysinternals/downloads/debugview"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "OpenAI",
+      "websites": [
+        "openai.com",
+        "chatgpt.com"
+      ],
+      "repos": [
+        {
+          "repo": "openai/plugins",
+          "state": "current",
+          "proof": "https://developers.openai.com/codex/plugins/build",
+          "marketplace": true
+        },
+        {
+          "repo": "openai/skills",
+          "state": "retired",
+          "proof": "https://learn.chatgpt.com/docs/build-skills"
+        }
+      ],
+      "index": null,
+      "note": "openai/skills says it is deprecated and points to openai/plugins, but OpenAI's own page still names it."
+    },
+    {
+      "company": "Trail of Bits",
+      "websites": [
+        "trailofbits.com"
+      ],
+      "repos": [
+        {
+          "repo": "trailofbits/skills",
+          "state": "current",
+          "proof": "https://trailofbits.com/tools/"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Vercel",
+      "websites": [
+        "vercel.com"
+      ],
+      "repos": [
+        {
+          "repo": "vercel-labs/agent-skills",
+          "state": "current",
+          "proof": "https://vercel.com/docs/agent-resources/skills"
+        }
+      ],
+      "index": {
+        "url": "https://vercel.com/.well-known/agent-skills/index.json"
+      }
+    },
+    {
+      "company": "Astronomer",
+      "websites": [
+        "astronomer.io"
+      ],
+      "repos": [
+        {
+          "repo": "astronomer/agents",
+          "state": "current",
+          "proof": "https://www.astronomer.io/docs/airflow/ai-context-for-data-engineering"
+        }
+      ],
+      "index": null,
+      "note": "skills.sh lists a repo named agent-skills. Astronomer's own site names astronomer/agents."
+    },
+    {
+      "company": "Automattic",
+      "websites": [
+        "wordpress.com",
+        "automattic.com"
+      ],
+      "repos": [
+        {
+          "repo": "Automattic/wordpress-agent-skills",
+          "state": "current",
+          "proof": "https://wordpress.com/blog/2026/02/13/new-plugin-and-skills-for-claude-cowork/"
+        }
+      ],
+      "index": null,
+      "note": "skills.sh shows a repo named agent-skills first, out of 9. WordPress.com names Automattic/wordpress-agent-skills. WordPress/agent-skills belongs to the WordPress project (wordpress.org), a different owner, and is not listed."
+    },
+    {
+      "company": "Cloudflare",
+      "websites": [
+        "cloudflare.com"
+      ],
+      "repos": [],
+      "index": {
+        "url": "https://developers.cloudflare.com/.well-known/agent-skills/index.json"
+      },
+      "note": "Its own site publishes the list and fingerprints, so no repo is needed."
+    }
+  ]
+}

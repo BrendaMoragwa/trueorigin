@@ -1,0 +1,228 @@
+// verdicts for skills. two questions, answered apart: who made it (the verdict) and what reading
+// it found (contents). a skill a company on the list published stays official even when it ships
+// something we'd flag: that goes in the evidence. for everyone else a hidden or harmful part stops
+// it, and that's reported as blocked, not as a fake: we don't know who made it.
+
+import { answerFor, byRisk, isOfficial, risk, worse, type Answer } from './policy.js';
+import type { Contents, Decision, Evidence, SkillFacts, SkillReport, SkillRow, SkillVersionState, SourceProof, Strength, Subject, VerdictLevel } from './types.js';
+
+const MAX_EVIDENCE = 40;
+
+const treeUrl = (repo: string, path: string) => `https://github.com/${repo}${path ? `/tree/HEAD/${path}` : ''}`;
+const where = (f: { file: string; line?: number; more: number }) => `${f.file}${f.line ? `, line ${f.line}` : ''}${f.more ? `, and ${f.more} more place${f.more > 1 ? 's' : ''}` : ''}`;
+
+interface SkillDecision extends Decision {
+  name: string;
+  why: string;
+  contents: Contents;
+}
+
+export function decideSkill(subject: Subject, f: SkillFacts): Decision {
+  const what = f.repo ? `github.com/${f.repo.owner}/${f.repo.repo}` : 'this folder';
+  if (!f.exists) {
+    const detail = f.repo ? `${what}${f.ref ? ` at ${f.ref}` : ''} doesn't exist, or is private` : `${subject.name} doesn't exist`;
+    return { verdict: 'NOT_FOUND', strength: 'strong', summary: `Skill does not exist: ${detail}.`, evidence: [{ check: 'source', result: 'fail', detail }] };
+  }
+  if (f.unreadable) return notRead(f.unreadable, what);
+  if (f.missing) {
+    const detail = `${what} has no skill named "${f.missing.replace(/[^\w./@-]/g, '?').slice(0, 80)}"`;
+    return { verdict: 'NOT_FOUND', strength: 'strong', summary: `${detail}. It may be a made-up name.`, evidence: [{ check: 'source', result: 'fail', detail }] };
+  }
+  if (!f.skills.length) {
+    return { verdict: 'NOT_FOUND', strength: 'strong', summary: `${what} has no skills in it (no SKILL.md).`, evidence: [{ check: 'source', result: 'fail', detail: 'No SKILL.md found' }] };
+  }
+
+  // two folders can hold skills of the same name: then the folder tells them apart
+  const names = new Map<string, number>();
+  for (const r of f.skills) names.set(r.name, (names.get(r.name) ?? 0) + 1);
+  const each = f.skills.map((r) => ({ ...decideOne(r, !f.repo), ...((names.get(r.name) ?? 0) > 1 && r.path && { name: r.path }) }));
+  const worst = each.reduce((a, b) => (risk(b) > risk(a) ? b : a));
+  const many = each.length > 1;
+  const unread = each.filter((d) => d.contents === 'unread');
+  const evidence: Evidence[] = [];
+  if (f.commit) evidence.push({ check: 'source', result: 'info', detail: `Checked commit ${f.commit}` });
+  // in a repo of many, a skill we can't place and found nothing in gets one shared line, not three of its own
+  const quiet = (d: SkillDecision) => many && d !== worst && d.verdict === 'UNKNOWN' && d.contents === 'clear' && d.evidence.every((e) => e.result === 'info');
+  const shown = each.filter((d) => d !== worst && !quiet(d)).sort(byRisk);
+  for (const d of [worst, ...shown]) for (const e of d.evidence) evidence.push(many ? { ...e, detail: `${d.name}: ${e.detail}` } : e);
+  const rest = each.filter(quiet).map((d) => d.name);
+  if (rest.length) evidence.push({ check: 'contents', result: 'info', detail: `Nothing flagged in ${rest.length} other${rest.length === 1 ? '' : 's'}, from no publisher on the list: ${rest.slice(0, 8).join(', ')}${rest.length > 8 ? ` and ${rest.length - 8} more` : ''}` });
+  // unread skills have no lines of their own: there can be thousands, all for the one reason.
+  // naming one skill helps in a repo of many: then only its files are kept
+  const nameOne = many && f.repo ? 'Name the skill you want and only that one is read.' : '';
+  if (unread.length) {
+    const count = many ? `${num(unread.length)} of the ${num(each.length)} skills were not read` : 'This skill was not read';
+    evidence.push({ check: 'lookup', result: 'fail', detail: `${count}: ${unread[0]!.why}. ${nameOne}`.trim().replace(/\.$/, '') });
+  }
+  for (const e of f.errors) evidence.push({ check: 'lookup', result: 'warn', detail: e });
+
+  const counted = unread.length ? `${num(each.length - unread.length)} of ${num(each.length)} skills checked` : `${each.length} skills checked`;
+  let summary = many ? `${counted}. ${tally(each)}. ${isOfficial(worst.verdict) ? '' : `${worst.name}: `}${worst.summary}`.replace(/\s+/g, ' ') : worst.summary;
+  if (worst.contents === 'unread' && nameOne) summary += ` ${nameOne}`;
+  const out: Decision = { verdict: worst.verdict, strength: worst.strength, summary, evidence: cap(evidence), contents: each.map((d) => d.contents).reduce(worse) };
+  if (worst.canonical) out.canonical = worst.canonical;
+  if (f.commit) out.commit = f.commit;
+  if (many) out.skills = each.sort(byRisk).map(row);
+  return out;
+}
+
+/** the source is there and none of it was read. not a fake, not fine: nothing is known */
+function notRead(cause: NonNullable<SkillFacts['unreadable']>, repo: string): Decision {
+  const what = 'This skill was not read, so nothing is known about it';
+  const [why, next, detail] =
+    cause.why === 'host'
+      ? [`It is on ${cause.host}, and skills can only be read from GitHub and from folders on this machine`, 'If the author also has it on GitHub, install it from there so it can be checked', `Nothing was downloaded from ${cause.host}`]
+      : [`${repo} is too big to download`, 'Clone it yourself and check the folder, with skill:./folder', `${repo} is over the download limit`];
+  return { verdict: 'UNKNOWN', strength: 'weak', contents: 'unread', summary: `${what}. ${why}. ${next}.`, parts: { what, why, next }, evidence: [{ check: 'source', result: 'fail', detail }] };
+}
+
+function row(d: SkillDecision): SkillRow {
+  return { name: d.name, verdict: d.verdict, contents: d.contents, why: d.why, ...(d.canonical && { canonical: d.canonical }) };
+}
+
+// worst first
+const TALLY: Answer[] = ['NOT OFFICIAL', 'BLOCKED', 'NOT CHECKED', "CAN'T CONFIRM", 'OFFICIAL'];
+
+function tally(each: SkillDecision[]): string {
+  const counts = new Map<Answer, number>();
+  for (const d of each) counts.set(answerFor(d), (counts.get(answerFor(d)) ?? 0) + 1);
+  return TALLY.filter((a) => counts.has(a))
+    .map((a) => `${num(counts.get(a)!)} ${a.toLowerCase()}`)
+    .join(', ');
+}
+
+function cap(ev: Evidence[]): Evidence[] {
+  return ev.length <= MAX_EVIDENCE ? ev : [...ev.slice(0, MAX_EVIDENCE - 1), { check: 'source', result: 'info', detail: `${ev.length - MAX_EVIDENCE + 1} more lines (use --json for all)` }];
+}
+
+/**
+ * `local`: a folder on disk. "not official" says someone is handing out a fake, and a folder has no
+ * one handing it out that we can see: it may be the company's own app, the user's edits, or tampering
+ */
+function decideOne(r: SkillReport, local: boolean): SkillDecision {
+  const ev: Evidence[] = [];
+  const of = (kind: SkillReport['findings'][number]['kind']) => r.findings.filter((x) => x.kind === kind);
+  const [hidden, harmful, concerns, notes] = [of('hidden'), of('harmful'), of('concern'), of('note')];
+  const flags = [...hidden, ...harmful, ...concerns];
+  const o = r.origin;
+
+  // what stops a skill from someone we can't vouch for, whoever it turns out to be
+  const stop = hidden.length
+    ? { summary: `Part of this skill is hidden, so nobody can review it. ${hidden[0]!.what}.`, why: lower(hidden[0]!.what) }
+    : harmful.length
+      ? { summary: `This skill does something harmful. ${harmful[0]!.what}.`, why: lower(harmful[0]!.what) }
+      : // the 2026-12 leaderboard campaign: run my script on install, and the script loads code I bundled
+        concerns.some((x) => x.rule === 'says-on_install') && r.bundled.length
+        ? { summary: 'It asks to run a script as soon as it is installed, and ships its own packages for that script to load.', why: 'runs a script on install that loads packages it ships' }
+        : undefined;
+
+  // `why` is the few words a table row shows for who made it. "" when there's nothing to say about that
+  const done = (verdict: VerdictLevel, strength: Strength, summary: string, why: string, canonical?: string): SkillDecision => {
+    const trusted = isOfficial(verdict);
+    const blocked = !trusted && stop;
+    // what was found inside always shows, after the reason for the verdict
+    for (const x of [...hidden, ...harmful]) ev.push({ check: x.kind === 'hidden' ? 'hidden' : 'behavior', result: trusted ? 'warn' : 'fail', detail: `${x.what} (${where(x)})` });
+    for (const x of concerns) ev.push({ check: 'contents', result: 'warn', detail: `${x.what} (${where(x)})` });
+    for (const x of notes) ev.push({ check: 'format', result: 'info', detail: `${x.what} (${where(x)})` });
+    if (r.unread) ev.push({ check: 'contents', result: 'warn', detail: `Not read in full: ${r.unread}` });
+    ev.push({ check: 'contents', result: 'info', detail: `${r.files} file${r.files === 1 ? '' : 's'}, ${r.scripts} script${r.scripts === 1 ? '' : 's'}${r.bundled.length ? `, ships its own ${r.bundled.slice(0, 4).join(', ')}` : ''}` });
+
+    const warned = flags.length ? `warning: ${lower(flags[0]!.what)}${flags.length > 1 ? ` (and ${flags.length - 1} more)` : ''}` : '';
+    if (blocked) {
+      // a fake is still the headline. with no one to name, the block is the whole answer
+      const fake = verdict !== 'UNKNOWN';
+      return { name: r.name, verdict, strength: 'strong', contents: 'blocked', summary: fake ? `${summary} ${blocked.summary}` : blocked.summary, why: fake ? `${why}, ${blocked.why}` : blocked.why, evidence: ev, ...(canonical && { canonical }) };
+    }
+    if (verdict === 'UNKNOWN') summary += flags.length ? ` Nothing hidden or harmful was found in it, but there ${flags.length === 1 ? 'is a warning' : `are ${flags.length} warnings`}: ${lower(flags[0]!.what)}.` : ' Nothing hidden or harmful was found in it.';
+    const contents: Contents = flags.length || r.unread ? 'warnings' : 'clear';
+    return { name: r.name, verdict, strength, contents, summary, why: [why, warned].filter(Boolean).join(', ') || 'nothing flagged', evidence: ev, ...(canonical && { canonical }) };
+  };
+
+  // half a skill can't be compared with anything. from a company's own repo we still know who made it
+  if (r.unread && o.match !== 'source') {
+    return { name: r.name, verdict: 'UNKNOWN', strength: 'weak', contents: 'unread', summary: `This skill was not read, so nothing is known about it: ${r.unread}.`, why: r.unread, evidence: [] };
+  }
+
+  switch (o.match) {
+    case 'source': {
+      ev.push({ check: 'source', result: 'pass', detail: `Downloaded from ${o.repo}, ${o.company}'s official skills repo` }, ...backing(o.proof, o.repo));
+      noteVersion(ev, o.version, o.company, o.date);
+      if (o.retired) {
+        ev.push({ check: 'source', result: 'warn', detail: `${o.company} has retired this repo${o.newer.length ? `, newer skills are in ${o.newer.join(' or ')}` : ''}` });
+        return done('LIKELY_OFFICIAL', 'moderate', `Official, from ${o.company}, but from a repo they've retired.`, `official, from a repo ${o.company} retired`, o.newer[0] && treeUrl(o.newer[0], ''));
+      }
+      return proven(o.proof) ? done('VERIFIED_OFFICIAL', 'strong', `Official ${o.company} skill.`, `official ${o.company} skill`) : done('LIKELY_OFFICIAL', 'moderate', `Official ${o.company} skill (one-way proof).`, `official ${o.company} skill, one-way proof`);
+    }
+    case 'exact': {
+      ev.push({ check: 'fingerprint', result: 'pass', detail: `Every file matches ${o.company}'s version in ${o.repo}${o.path ? `/${o.path}` : ''} (${o.date})` }, ...backing(o.proof, o.repo));
+      noteVersion(ev, o.version, o.company, o.date);
+      if (o.version === 'removed') return done('UNKNOWN', 'moderate', `Matches a skill ${o.company} published and has since removed.`, `a skill ${o.company} has removed`, treeUrl(o.repo, ''));
+      const strong = proven(o.proof) && o.version === 'current';
+      return done(strong ? 'VERIFIED_OFFICIAL' : 'LIKELY_OFFICIAL', strong ? 'strong' : 'moderate', `Same files as ${o.company}'s official skill${o.version === 'older' ? ', an older version' : ''}.`, `same files as ${o.company}'s skill${o.version === 'older' ? ', older version' : ''}`, treeUrl(o.repo, o.path));
+    }
+    case 'site':
+      ev.push({ check: 'fingerprint', result: 'pass', detail: `Matches the fingerprint ${o.host} publishes for this skill` });
+      // the company's own site is saying it, so there is no second party to ask
+      return done('VERIFIED_OFFICIAL', 'strong', `Same file as ${o.company}'s official skill.`, `matches the fingerprint ${o.host} publishes`);
+    default:
+      break;
+  }
+
+  switch (o.match) {
+    case 'changed': {
+      ev.push({ check: 'fingerprint', result: local ? 'warn' : 'fail', detail: `Close to ${o.company}'s skill in ${o.repo}${o.path ? `/${o.path}` : ''}, but doesn't match any version they published` });
+      for (const [label, list] of [['Changed', o.changed], ['Added', o.added], ['Missing', o.missing]] as const) {
+        if (list.length) ev.push({ check: 'fingerprint', result: 'warn', detail: `${label}: ${list.slice(0, 5).join(', ')}${list.length > 5 ? ` and ${list.length - 5} more` : ''}` });
+      }
+      if (local) return done('UNKNOWN', 'moderate', `Close to ${o.company}'s skill, but not a version they published. Fine if it came from ${o.company}'s own app or you edited it; if not, use the official one.`, `edited copy of ${o.company}'s skill`, treeUrl(o.repo, o.path));
+      return done('IMPERSONATION', 'strong', `Not the official version. It's a changed copy of ${o.company}'s skill.`, `changed copy of ${o.company}'s skill`, treeUrl(o.repo, o.path));
+    }
+    case 'claims':
+      ev.push({ check: 'fingerprint', result: local ? 'warn' : 'fail', detail: `It says it's from ${o.company}, but matches nothing ${o.company} published` });
+      if (local) return done('UNKNOWN', 'weak', `Says it's from ${o.company}, but isn't one of the skills they publish. Only trust that if you know where it came from.`, `says it's ${o.company}'s, matches nothing they published`, o.repo && treeUrl(o.repo, ''));
+      return done('IMPERSONATION', 'moderate', `Claims to be from ${o.company}, but isn't one of their skills.`, `claims to be ${o.company}'s, matches nothing they published`, o.repo && treeUrl(o.repo, ''));
+    case 'vendored':
+      ev.push({ check: 'source', result: 'info', detail: `${o.company} distributes it in ${o.repo}, but the plugin it's part of names ${o.by} as the author` });
+      return done('UNKNOWN', 'weak', `It's in ${o.company}'s repo, but written by ${o.by}, so it isn't ${o.company}'s own skill. Only use it if you trust the author.`, `in ${o.company}'s repo, written by ${o.by}`);
+    case 'unlisted-commit':
+      ev.push({ check: 'source', result: 'warn', detail: `This commit isn't one we know in ${o.repo}. GitHub also serves commits from forks under the same address` });
+      return done('UNKNOWN', 'weak', `Can't confirm this commit is ${o.company}'s. Use their current version, or a commit from their history.`, `commit not in ${o.company}'s history`, treeUrl(o.repo, ''));
+    case 'unchecked':
+      ev.push({ check: 'fingerprint', result: 'warn', detail: `Not compared with official skills: ${o.reason}` });
+      return done('UNKNOWN', 'weak', "Can't confirm this skill is from an official source.", `not compared: ${o.reason}`);
+    case 'none':
+      ev.push({ check: 'fingerprint', result: 'info', detail: "Doesn't match any skill from a company on the list" });
+      if (o.sameNameAs) ev.push({ check: 'fingerprint', result: 'warn', detail: `Shares a name with ${o.sameNameAs.company}'s skill in ${o.sameNameAs.repo}, but the contents are different` });
+      return done('UNKNOWN', 'weak', "Can't confirm who made this skill. It isn't from a publisher on the list, which doesn't mean it's fake.", o.sameNameAs ? `same name as ${o.sameNameAs.company}'s skill, different files` : '');
+    default:
+      return unreachable(o);
+  }
+}
+
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+const num = (n: number) => n.toLocaleString('en-US');
+
+/** both machine checks agree, or a maintainer vouched for the one that holds (docs/adr/0004) */
+const proven = (p: SourceProof) => Boolean(p.approved || (p.site && p.org));
+
+/** why the repo counts as the company's. the domains are the part that was checked, so they're named */
+function backing(p: SourceProof, repo: string): Evidence[] {
+  const owner = repo.slice(0, repo.indexOf('/'));
+  const ev: Evidence[] = [];
+  if (p.site) ev.push({ check: 'source', result: 'pass', detail: `${p.site} names ${repo}${p.unread ? ` (the page could not be read since ${p.unread})` : ''}` });
+  if (p.org) ev.push({ check: 'source', result: 'pass', detail: `${owner} is a GitHub organization verified for ${p.org}` });
+  // only worth a line when it's what settles it
+  if (p.approved && !(p.site && p.org)) ev.push({ check: 'source', result: 'pass', detail: 'Approved by a trueorigin maintainer' });
+  if (!proven(p)) ev.push({ check: 'source', result: 'info', detail: p.site ? `One-way proof: ${owner} is not a GitHub organization verified for the company's site` : `One-way proof: the company's site does not name ${repo}` });
+  return ev;
+}
+
+function noteVersion(ev: Evidence[], version: SkillVersionState | undefined, company: string, date?: string): void {
+  if (version === 'older') ev.push({ check: 'fingerprint', result: 'warn', detail: `An older version, from ${date}. ${company} has changed it since` });
+  if (version === 'removed') ev.push({ check: 'fingerprint', result: 'warn', detail: `${company} has since removed this skill` });
+  if (version === 'unindexed') ev.push({ check: 'fingerprint', result: 'info', detail: 'Newer than the fingerprints we have, which are rebuilt every night' });
+}
+
+function unreachable(x: never): never {
+  throw new Error(`unhandled skill origin ${JSON.stringify(x)}`);
+}
