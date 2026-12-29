@@ -27,6 +27,10 @@ export interface SealedFolder {
   kept?: Kept;
   /** a change the user is being asked about, and what the folder becomes if they say yes */
   asked?: { digest: string; kept: Kept; typed?: true };
+  /** the repo its skill was installed from, owner/repo[@ref]. a changed copy is compared with it (skill-source.ts) */
+  source?: string;
+  /** a publisher on the list had exactly these files in its repo when they changed: official, ahead of the nightly list */
+  official?: true;
 }
 
 interface SealFile {
@@ -118,6 +122,17 @@ export class Seals {
     this.dirty = true;
   }
 
+  /** what was being checked when this fingerprint passed: skill:owner/repo, or a folder */
+  from(digest: string): string | undefined {
+    return this.has(digest) ? text(this.data.checked[digest]![0]) : undefined;
+  }
+
+  /** the same, for the newest skill of this name */
+  fromNamed(name: string): string | undefined {
+    // entries keep the order they were added in
+    return text(Object.values(this.data.checked).filter((c) => c[2] === name).at(-1)?.[0]);
+  }
+
   /** a skill of this name passed the install check at some point, whatever its files were */
   named(name: string): boolean {
     return Object.values(this.data.checked).some((c) => c[2] === name);
@@ -135,7 +150,7 @@ export class Seals {
   setFolder(path: string, next: SealedFolder): void {
     const was = this.folder(path);
     // the same fingerprints, with nothing pending and nothing new to keep: nothing to write
-    if (was && was.digest === next.digest && was.sealed === next.sealed && !was.asked && !next.asked && was.kept === next.kept) return;
+    if (was && was.digest === next.digest && was.sealed === next.sealed && !was.asked && !next.asked && was.kept === next.kept && was.source === next.source && was.official === next.official) return;
     this.data.folders[path] = next;
     this.dirty = true;
   }
@@ -173,6 +188,9 @@ export class Seals {
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
+
+// the mac says trueorigin wrote the record, not which version of it did
+const text = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 
 const mac = (body: string, key: Buffer): string => createHmac('sha256', key).update(body).digest('hex');
 

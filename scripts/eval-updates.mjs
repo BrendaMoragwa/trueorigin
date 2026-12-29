@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// when a skill changes after it was installed, the hook asks the user only if the update lets the
-// skill reach something new (src/integrations/skill-load.ts). this measures both sides of that rule
-// on real skills. nothing from either dataset is kept in this repo, and no skill is ever run.
+// when a skill changes after it was installed, the hook asks the user if the update lets the skill
+// reach something new (src/integrations/skill-load.ts). this measures both sides of that rule on
+// real skills. nothing from either dataset is kept in this repo, and no skill is ever run.
+// the hook also asks when the repo a skill came from doesn't have the change (skill-source.ts).
+// that isn't measured here: neither dataset says which repo a skill was installed from.
 // needs `npm run build`.
 //
 //   node scripts/eval-updates.mjs history --index skills-index.json --cache .cache/skill-index [--per-repo 25]
