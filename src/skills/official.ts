@@ -89,6 +89,10 @@ const COPY_THRESHOLD = 0.5;
 const COMMON_FILE = 2;
 // how much closer an old copy has to be before it wins over the live skill
 const LIVE_NUDGE = 0.02;
+// one skill is quicker to compare with every known skill in turn than to index them all first, and
+// opening the index is most of what a check costs. a repo of thousands is the other way round, so the
+// lookups are built once this many skills have been compared
+const LOOKUPS_AFTER = 8;
 // between sources that published the same files, the better-backed one is the home of the skill
 const KIND_RANK: Record<SourceKind, number> = { company: 2, directory: 1, community: 0 };
 
@@ -97,6 +101,20 @@ const REPO = /^[a-z0-9-]+\/[a-z0-9._-]+$/;
 
 /** a plugin author's name as the index keeps it */
 export const AUTHOR = /^[A-Za-z0-9][A-Za-z0-9 .,&'()-]{0,59}$/;
+
+/** a version of a known skill: the skill, and the version's position in its list */
+type Hit = [IndexSkill, number];
+
+/** what a known skill (a position in data.skills) has in common with the one being checked */
+interface Shared {
+  i: number;
+  /** its files that the checked skill has too, and its lines in the sample that it has too */
+  files: number;
+  lines: number;
+  /** its files that aren't boilerplate, and the lines in its sample */
+  own: number;
+  sample: number;
+}
 
 /**
  * for closest(): which skills (positions in data.skills) have a file, or a sampled line. comparing a
@@ -107,34 +125,29 @@ interface Lookup {
   withLine: Map<number, number[]>;
   /** per skill: files that aren't boilerplate, and lines in its sample */
   sizes: { files: number; sample: number }[];
+  /** files in so many skills that sharing one says nothing (COMMON_FILE) */
+  common: Set<string>;
 }
 
 export class OfficialSkills {
-  private readonly byDigest = new Map<string, [IndexSkill, number][]>();
+  private byDigest?: Map<string, Hit[]>;
   private readonly byRepo = new Map<string, IndexSource>();
   private readonly byName = new Map<string, IndexSkill>();
-  private readonly common = new Set<string>();
   private readonly badDigests = new Map<string, BadMatch>();
   private readonly badFiles = new Map<string, BadMatch>();
   private lookup?: Lookup;
+  private compared = 0;
   private readonly claims: [RegExp, IndexSource][];
 
   constructor(readonly data: SkillIndexFile) {
     for (const s of data.sources) this.byRepo.set(s.repo, s);
-    const seen = new Map<string, number>();
     for (const skill of data.skills) {
-      skill.versions.forEach(([digest], i) => {
-        const list = this.byDigest.get(digest) ?? [];
-        list.push([skill, i]);
-        this.byDigest.set(digest, list);
-      });
-      for (const blob of new Set(Object.values(skill.files))) seen.set(blob, (seen.get(blob) ?? 0) + 1);
       // the first live company skill of a name, as a search down the list would find. community
       // repos are full of skills called commit or pdf, and a shared name there says nothing
+      if (!skill.live || data.sources[skill.source]!.kind !== 'company') continue;
       const name = plainName(skill.name);
-      if (skill.live && data.sources[skill.source]!.kind === 'company' && !this.byName.has(name)) this.byName.set(name, skill);
+      if (!this.byName.has(name)) this.byName.set(name, skill);
     }
-    for (const [blob, n] of seen) if (n > COMMON_FILE) this.common.add(blob);
     // a login isn't a brand, so only a company's name counts as a claim
     this.claims = data.sources.filter((s) => s.kind === 'company').map((s) => [new RegExp(`(?:^|-)${plainName(s.company)}(?:-|$)`), s]);
     for (const set of data.bad) {
@@ -147,14 +160,23 @@ export class OfficialSkills {
     return this.data.built;
   }
 
-  // built on the first closest(), not up front: a skill that matches a fingerprint never gets there,
-  // and decoding every sample is most of the time it takes to open the index
+  private get indexed(): boolean {
+    return this.compared > LOOKUPS_AFTER;
+  }
+
+  // built when closest() first needs it, not up front: a skill that matches a fingerprint never gets
+  // there, and counting every file and decoding every sample takes longer than reading the index did
   private get near(): Lookup {
     if (this.lookup) return this.lookup;
-    const near: Lookup = { withFile: new Map(), withLine: new Map(), sizes: [] };
+    const seen = new Map<string, number>();
+    for (const skill of this.data.skills) for (const blob of new Set(Object.values(skill.files))) seen.set(blob, (seen.get(blob) ?? 0) + 1);
+    const common = new Set<string>();
+    for (const [blob, n] of seen) if (n > COMMON_FILE) common.add(blob);
+
+    const near: Lookup = { withFile: new Map(), withLine: new Map(), sizes: [], common };
     this.data.skills.forEach((skill, i) => {
       // once per file, not per blob: two files with the same contents count twice, on both sides
-      const own = Object.values(skill.files).filter((b) => !this.common.has(b));
+      const own = Object.values(skill.files).filter((b) => !common.has(b));
       for (const blob of own) push(near.withFile, blob, i);
       const sample = decodeSketch(skill.lines);
       for (const line of sample) push(near.withLine, line, i);
@@ -190,6 +212,7 @@ export class OfficialSkills {
   }
 
   match(c: Candidate, from?: FetchedFrom): SkillOrigin {
+    this.compared++;
     // the folder digest covers the skill's own files; archive members are inside one of them already
     const top = new Map([...c.skill.files].filter(([p]) => !p.includes('!/')));
     const exact = this.exact(localDigests(top, c.skill.links));
@@ -231,8 +254,9 @@ export class OfficialSkills {
 
   private exact(digests: string[]): { skill: IndexSkill; state: SkillVersionState; date: string } | undefined {
     let best: { skill: IndexSkill; state: SkillVersionState; date: string; rank: number; first: string } | undefined;
+    const known = this.indexed ? (this.byDigest ??= versionsBy(this.data.skills)) : versionsBy(this.data.skills, new Set(digests));
     for (const d of digests) {
-      for (const [skill, i] of this.byDigest.get(d) ?? []) {
+      for (const [skill, i] of known.get(d) ?? []) {
         const src = this.data.sources[skill.source]!;
         const state: SkillVersionState = src.state === 'retired' ? 'retired' : !skill.live ? 'removed' : i === 0 ? 'current' : 'older';
         // the best match is a live skill, latest version, in a current repo of the best-backed kind.
@@ -257,26 +281,82 @@ export class OfficialSkills {
 
   private closest(top: Map<string, Buffer>, skillMd: string | undefined): { skill: IndexSkill; score: number } | undefined {
     const sketch = skillMd === undefined ? undefined : lineSketch(skillMd);
-    const mine = new Set([...top.values()].map((d) => blobId(d).slice(0, 16)).filter((b) => !this.common.has(b)));
+    const blobs = new Set([...top.values()].map((d) => blobId(d).slice(0, 16)));
     // a skill sharing no file and no sampled line scores zero, so only the ones that share something are scored
-    const { withFile, withLine, sizes } = this.near;
-    const files = new Map<number, number>();
-    const lines = new Map<number, number>();
-    for (const blob of mine) for (const i of withFile.get(blob) ?? []) files.set(i, (files.get(i) ?? 0) + 1);
-    for (const line of sketch ?? []) for (const i of withLine.get(line) ?? []) lines.set(i, (lines.get(i) ?? 0) + 1);
+    const { mine, shared } = this.indexed ? this.sharedByLookup(blobs, sketch) : this.sharedByScan(blobs, sketch);
 
     let best: { skill: IndexSkill; score: number; rank: number } | undefined;
     // in list order: between equals the earlier skill wins
-    for (const i of [...new Set([...files.keys(), ...lines.keys()])].sort((a, b) => a - b)) {
-      const skill = this.data.skills[i]!;
-      const size = sizes[i]!;
-      const fileShare = size.files ? (files.get(i) ?? 0) / Math.max(size.files, mine.size) : 0;
-      const score = Math.max(fileShare, sketch ? similarityFromHits(lines.get(i) ?? 0, sketch.length, size.sample, skill.count) : 0);
+    for (const s of shared) {
+      const skill = this.data.skills[s.i]!;
+      const fileShare = s.own ? s.files / Math.max(s.own, mine) : 0;
+      const score = Math.max(fileShare, sketch ? similarityFromHits(s.lines, sketch.length, s.sample, skill.count) : 0);
       // a skill moved in its repo leaves old folders that score the same: point at the live one
       const rank = score + (skill.live ? LIVE_NUDGE : 0);
       if (score > 0 && (!best || rank > best.rank)) best = { skill, score, rank };
     }
     return best && { skill: best.skill, score: best.score };
+  }
+
+  /** `mine`: how many of the checked skill's files aren't boilerplate. `shared` is in list order */
+  private sharedByLookup(blobs: ReadonlySet<string>, sketch: Uint32Array | undefined): { mine: number; shared: Shared[] } {
+    const { withFile, withLine, sizes, common } = this.near;
+    const mine = [...blobs].filter((b) => !common.has(b));
+    const files = new Map<number, number>();
+    const lines = new Map<number, number>();
+    for (const blob of mine) for (const i of withFile.get(blob) ?? []) files.set(i, (files.get(i) ?? 0) + 1);
+    for (const line of sketch ?? []) for (const i of withLine.get(line) ?? []) lines.set(i, (lines.get(i) ?? 0) + 1);
+    const shared = [...new Set([...files.keys(), ...lines.keys()])]
+      .sort((a, b) => a - b)
+      .map((i) => ({ i, files: files.get(i) ?? 0, lines: lines.get(i) ?? 0, own: sizes[i]!.files, sample: sizes[i]!.sample }));
+    return { mine: mine.length, shared };
+  }
+
+  /** the same answer as sharedByLookup, read straight off the list */
+  private sharedByScan(blobs: ReadonlySet<string>, sketch: Uint32Array | undefined): { mine: number; shared: Shared[] } {
+    const skills = this.data.skills;
+    const wanted = new Set(sketch);
+
+    // who shares anything at all, boilerplate included
+    const near: { i: number; lines: number; sample: number }[] = [];
+    skills.forEach((skill, i) => {
+      const sample = decodeSketch(skill.lines);
+      let lines = 0;
+      if (wanted.size) for (const line of sample) if (wanted.has(line)) lines++;
+      if (lines || hasAny(skill.files, blobs)) near.push({ i, lines, sample: sample.length });
+    });
+
+    // boilerplate is a file in more than COMMON_FILE skills. only the files in play need counting
+    const inPlay = new Set(blobs);
+    for (const { i } of near) for (const path in skills[i]!.files) inPlay.add(skills[i]!.files[path]!);
+    const holders = new Map<string, number>();
+    const last = new Map<string, number>();
+    skills.forEach((skill, i) => {
+      for (const path in skill.files) {
+        const blob = skill.files[path]!;
+        // once per skill, however many of its files have these contents
+        if (!inPlay.has(blob) || last.get(blob) === i) continue;
+        last.set(blob, i);
+        holders.set(blob, (holders.get(blob) ?? 0) + 1);
+      }
+    });
+    const common = (blob: string) => (holders.get(blob) ?? 0) > COMMON_FILE;
+
+    const mine = new Set([...blobs].filter((b) => !common(b)));
+    const shared: Shared[] = [];
+    for (const { i, lines, sample } of near) {
+      let files = 0;
+      let own = 0;
+      // per file, as the lookup counts them
+      for (const path in skills[i]!.files) {
+        const blob = skills[i]!.files[path]!;
+        if (common(blob)) continue;
+        own++;
+        if (mine.has(blob)) files++;
+      }
+      if (files || lines) shared.push({ i, files, lines, own, sample });
+    }
+    return { mine: mine.size, shared };
   }
 
   private diff(top: Map<string, Buffer>, official: IndexSkill): { changed: string[]; added: string[]; missing: string[] } {
@@ -304,10 +384,26 @@ export function sourceOf(s: IndexSource): IndexedSource {
   return { kind: s.kind, company: s.company, repo: s.repo, proof: s.proof, ...(s.community && { community: s.community }) };
 }
 
-function push<K>(lists: Map<K, number[]>, key: K, i: number): void {
+function push<K, V>(lists: Map<K, V[]>, key: K, value: V): void {
   const list = lists.get(key);
-  if (list) list.push(i);
-  else lists.set(key, [i]);
+  if (list) list.push(value);
+  else lists.set(key, [value]);
+}
+
+/** fingerprint -> the versions that have it, in list order. `only`: just these fingerprints */
+function versionsBy(skills: readonly IndexSkill[], only?: ReadonlySet<string>): Map<string, Hit[]> {
+  const out = new Map<string, Hit[]>();
+  for (const skill of skills) {
+    skill.versions.forEach(([digest], i) => {
+      if (!only || only.has(digest)) push(out, digest, [skill, i]);
+    });
+  }
+  return out;
+}
+
+function hasAny(files: Record<string, string>, blobs: ReadonlySet<string>): boolean {
+  for (const path in files) if (blobs.has(files[path]!)) return true;
+  return false;
 }
 
 const sha256 = (data: Uint8Array): string => createHash('sha256').update(data).digest('hex');

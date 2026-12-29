@@ -4,6 +4,7 @@ import { createPublicKey, generateKeyPairSync, sign, type KeyObject } from 'node
 import { describe, it } from 'node:test';
 import { SKILL_INDEX_URL, SkillIndex } from '../src/adapters/skill.js';
 import type { HttpClient } from '../src/core/types.js';
+import { INDEX_MAX_BYTES } from '../src/skills/budget.js';
 import { INDEX_KEYS, openSigned } from '../src/skills/signature.js';
 
 const pair = () => {
@@ -59,6 +60,13 @@ describe('loading the index', () => {
     assert.equal(good.built, '2026-12-28T00:00:00.000Z');
     await assert.rejects(new SkillIndex(serving(INDEX), SKILL_INDEX_URL, [ours.pinned]).load(), /not signed by trueorigin/);
     await assert.rejects(new SkillIndex(serving(seal(INDEX, pair().privateKey)), SKILL_INDEX_URL, [ours.pinned]).load(), /not signed by trueorigin/);
+  });
+
+  it('asks for the index with its own size limit, not the one for api answers', async () => {
+    const limits: unknown[] = [];
+    const http = { get: async (_url: string, maxBytes?: number) => (limits.push(maxBytes), { status: 200, body: seal(INDEX, ours.privateKey) }) } as unknown as HttpClient;
+    await new SkillIndex(http, SKILL_INDEX_URL, [ours.pinned]).load();
+    assert.deepEqual(limits, [INDEX_MAX_BYTES]);
   });
 
   it('takes an index you point it at as it is, unless it claims a signature', async () => {

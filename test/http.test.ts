@@ -46,6 +46,14 @@ describe('http hardening', () => {
     await assert.rejects(new FetchHttpClient({ fetch: fn, maxBytes: 1024 }).get('https://api.deps.dev/v3/x'), /exceeded/);
   });
 
+  it('takes a higher cap for one request, and keeps the usual one for the rest', async () => {
+    const { fn } = fakeFetch(() => new Response('x'.repeat(2048)));
+    const http = new FetchHttpClient({ fetch: fn, maxBytes: 1024 });
+    assert.equal((await http.get('https://raw.githubusercontent.com/a/b/HEAD/big.json', 4096)).body.length, 2048);
+    await assert.rejects(http.get('https://raw.githubusercontent.com/a/b/HEAD/big.json', 2047), /exceeded 2047/);
+    await assert.rejects(http.get('https://raw.githubusercontent.com/a/b/HEAD/other.json'), /exceeded 1024/);
+  });
+
   it('dedupes concurrent identical requests', async () => {
     const { fn, seen } = fakeFetch(() => new Response('{}'));
     const http = new FetchHttpClient({ fetch: fn });

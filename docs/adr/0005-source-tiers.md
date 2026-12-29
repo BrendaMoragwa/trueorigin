@@ -29,6 +29,8 @@ Rules that go with it:
 5. When two sources published the same files, the better-backed kind is the home of the skill. Between two community repos, the one that published first.
 6. The list names the directories and the topic rule (`directories`, `community` in `verified-sources.json`). The build reads them; nothing about where to look is written into the script.
 7. A directory or community repo that can't be read one night is left out that night. A company repo that can't be read still fails the build, as before.
+8. The index has a size limit, because a check opens all of it: the build publishes at most 24 MiB and a checker downloads at most 32 MiB (`src/skills/budget.ts`). Company and directory repos always go in. If those alone are over the limit the build fails and yesterday's index stays up. Community repos share `max_mib` of the index between them (4, set in the list), most starred first, and the ones that don't fit are left out.
+9. A repo a directory lists is a directory repo, even when the topic search finds it too.
 
 The index also carries a list of reported skills (`data/skills/known-bad.json`): for each sample from a public dataset of malicious skills, its folder digest and the hash of each of its own files. "Own" means not shared with any benign skill in the same dataset, because a poisoned sample keeps most of the files of the skill it was built from, and the build also drops any hash a skill on the index has. A skill that matches by folder or by one file is BLOCKED, from any source, and the answer names the sample and the set. The samples themselves are never copied into the repo. Only hashes are kept, with the dataset's address and commit.
 
@@ -37,6 +39,7 @@ The index also carries a list of reported skills (`data/skills/known-bad.json`):
 - On 2026-12-28 the index grows from 48 repos to about 460: 48 company, 219 from Anthropic's plugin directory, 200 community repos with the most stars under three topics.
 - A skill from one of the 219 directory repos is OFFICIAL with one-way proof instead of CAN'T CONFIRM.
 - A skill from one of the 200 community repos is still CAN'T CONFIRM, but the answer names the repo, its age and its stars, and a changed copy of one of its skills elsewhere is caught.
+- On 2026-12-29 the first full build came to 45 MB, with two thirds of it community repos and 12 MB of that one collection of 18,000 skills. No checker downloads that much, and opening it took over a second. Rule 8 came out of that: with a 4 MiB share, about 30 of the 200 community repos go in, the most starred ones, and the index is 18 MiB.
 - 220 reported samples from MalSkillBench's wild and test sets are blocked by fingerprint whatever they are renamed to. A weekly job checks that every one still matches and no benign skill does.
 
 ## Limits
@@ -44,4 +47,6 @@ The index also carries a list of reported skills (`data/skills/known-bad.json`):
 - A directory is trusted to point at the right repo. If a listing goes stale and the repo it points at changes hands, the new owner's skills are LIKELY_OFFICIAL until the listing is fixed. That is the same exposure a company's docs page has under ADR-0004.
 - Community discovery is a search by topic. A repo without the topics isn't found, and a repo with the topics and bought stars is listed, which buys it nothing beyond being named.
 - The known-bad list knows what was reported. A sample changed in one byte of every file matches nothing, and the content rules take over. The list is a floor, not a scanner.
+- Most community repos found are left out for size, the big collections among them. A skill from one of those gets the plain CAN'T CONFIRM. If the same skill also lives in a repo on the index, it is matched there.
+- The whole index is read on every check. That holds up to a few hundred company repos. Past that the index needs a layout a check can look things up in without reading all of it.
 - The nightly build now reads some 460 repos. It keeps the partial clones between runs, and reads them six at a time, so a night's run is a fetch of what changed, but the first run after a cache miss is long.

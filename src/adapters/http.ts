@@ -88,21 +88,21 @@ export class FetchHttpClient implements HttpClient {
     this.fetchFn = opts.fetch ?? fetch;
   }
 
-  get(url: string): Promise<HttpResult> {
+  get(url: string, maxBytes?: number): Promise<HttpResult> {
     // dedupe: e.g. several deps pointing at the same repo
     let p = this.inflight.get(url);
     if (!p) {
-      p = this.load(url).finally(() => this.inflight.delete(url));
+      p = this.load(url, maxBytes).finally(() => this.inflight.delete(url));
       this.inflight.set(url, p);
     }
     return p;
   }
 
-  private async load(url: string): Promise<HttpResult> {
+  private async load(url: string, maxBytes?: number): Promise<HttpResult> {
     const cached = await this.opts.cache?.get(url);
     if (cached) return cached;
 
-    const result = await this.fetchRetrying(new URL(url));
+    const result = await this.fetchRetrying(new URL(url), maxBytes);
     if (result.status === 200 || result.status === 404) {
       await this.opts.cache?.set(url, result, result.status === 200 ? TTL_OK : TTL_MISS);
     }
@@ -123,8 +123,8 @@ export class FetchHttpClient implements HttpClient {
     return (await this.retrying(() => this.fetchFollowing(new URL(url), drop))).status;
   }
 
-  private fetchRetrying(url: URL): Promise<HttpResult> {
-    const read = async (res: Response) => (await readCapped(res, this.opts.maxBytes ?? 8 * 1024 * 1024)).toString('utf8');
+  private fetchRetrying(url: URL, maxBytes = this.opts.maxBytes ?? 8 * 1024 * 1024): Promise<HttpResult> {
+    const read = async (res: Response) => (await readCapped(res, maxBytes)).toString('utf8');
     return this.retrying(() => this.fetchFollowing(url, read));
   }
 

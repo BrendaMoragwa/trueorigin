@@ -4,6 +4,7 @@
 
 import { domainToUnicode } from 'node:url';
 import { mixesScripts, readsAsLatin } from '../core/domain.js';
+import { INDEX_BUDGET } from './budget.js';
 
 /** a maintainer's word for an entry the machine checks can't settle */
 interface Approval {
@@ -46,6 +47,8 @@ export interface CommunityRule {
   topics: string[];
   min_stars: number;
   max_repos: number;
+  /** how much of the index they may take between them, in MiB. every check pays for it (skills/budget.ts) */
+  max_mib: number;
 }
 
 export interface SourceList {
@@ -133,6 +136,7 @@ export function sourceProblems(json: unknown): string[] {
     if (!Array.isArray(c?.topics) || !c.topics.length || !c.topics.every((t) => typeof t === 'string' && TOPIC.test(t))) problems.push('community: "topics" must be a list of GitHub topics');
     if (!Number.isInteger(c?.min_stars) || c!.min_stars! < 1) problems.push('community: "min_stars" must be a whole number of 1 or more');
     if (!Number.isInteger(c?.max_repos) || c!.max_repos! < 1 || c!.max_repos! > 1000) problems.push('community: "max_repos" must be between 1 and 1000');
+    if (typeof c?.max_mib !== 'number' || !(c.max_mib > 0) || c.max_mib * 1024 * 1024 >= INDEX_BUDGET) problems.push(`community: "max_mib" must be more than 0 and under the index's ${INDEX_BUDGET / 1024 / 1024}`);
   }
   return problems;
 }

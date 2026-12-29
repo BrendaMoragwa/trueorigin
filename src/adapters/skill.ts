@@ -7,6 +7,7 @@ import { posix } from 'node:path';
 import { repoSlug, parseRepoUrl } from '../core/repo.js';
 import type { HttpClient, RepoRef, SkillFacts, SkillReport, SourceAdapter, Subject } from '../core/types.js';
 import { TooLargeError } from './http.js';
+import { INDEX_MAX_BYTES } from '../skills/budget.js';
 import { addFile, emptySkill, LIMITS, readSkillDir, scanTarGz, type SkillFiles } from '../skills/files.js';
 import { seal } from '../skills/fingerprint.js';
 import { frontMatter } from '../skills/frontmatter.js';
@@ -51,7 +52,8 @@ export class SkillIndex {
   }
 
   private async download(): Promise<string> {
-    const r = await this.http.get(this.location);
+    // far bigger than an api answer. the build keeps it under this (skills/budget.ts)
+    const r = await this.http.get(this.location, INDEX_MAX_BYTES);
     if (r.status !== 200) throw new Error(`the list of official skills returned ${r.status}`);
     return r.body;
   }
