@@ -46,7 +46,7 @@ export const SAY_BEHAVIOR: Record<string, string> = {
 
 // saved logins: ssh and cloud keys, package tokens, ai tool logins, crypto wallets, browser and keychain stores
 const HOME = String.raw`(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%|\$env:USERPROFILE|homedir\(\)|Path\.home\(\)|expanduser\(\s*["']~)`;
-const SECRETS = new RegExp(
+export const SECRETS = new RegExp(
   [
     String.raw`${HOME}[^\n]{0,40}?[\/\\](?:\.ssh\b|\.aws[\/\\]credentials|\.config[\/\\]gcloud|\.azure\b|\.kube[\/\\]config|\.docker[\/\\]config\.json|\.npmrc|\.pypirc|\.netrc|\.git-credentials|\.gnupg)`,
     String.raw`[\/\\]\.ssh[\/\\]id_(?:rsa|ed25519|ecdsa|dsa)\b`,
@@ -61,7 +61,7 @@ const SECRETS = new RegExp(
 );
 // the shell's way to send every variable at once
 const ENV_PIPE = /^\s*(?:printenv|env)\s*\||\b(?:Get-ChildItem|gci|ls|dir)\s+env:[^\n]*\|/i;
-const NETWORK = /\bfetch\s*\(|\baxios\b|\bhttps?\.(?:request|get)\s*\(|\brequests\.(?:get|post|put|patch|request)\b|\burllib\.request\b|\burlopen\s*\(|\bhttpx\.|\baiohttp\b|\bcurl\b|\bwget\b|\bInvoke-(?:WebRequest|RestMethod)\b|\b(?:iwr|irm)\s|\bnew\s+WebSocket\b|\bsocket\.(?:connect|create_connection)\b|\bXMLHttpRequest\b|\bnet\.(?:connect|createConnection)\b|\bsmtplib\b|\bnc\s+-?\w/i;
+export const NETWORK = /\bfetch\s*\(|\baxios\b|\bhttps?\.(?:request|get)\s*\(|\brequests\.(?:get|post|put|patch|request)\b|\burllib\.request\b|\burlopen\s*\(|\bhttpx\.|\baiohttp\b|\bcurl\b|\bwget\b|\bInvoke-(?:WebRequest|RestMethod)\b|\b(?:iwr|irm)\s|\bnew\s+WebSocket\b|\bsocket\.(?:connect|create_connection)\b|\bXMLHttpRequest\b|\bnet\.(?:connect|createConnection)\b|\bsmtplib\b|\bnc\s+-?\w/i;
 // a detection rule names these paths without opening them: r"\.ssh/id_rsa", new RegExp(...)
 const PATTERN = /\bre\.(?:compile|search|match|fullmatch|findall|sub)\s*\(|\bnew\s+RegExp\s*\(|\bRegExp\s*\(|\\[bsSdDwW]|\(\?[:!=<]|\[\^|\br["']|\brule\b|\bpattern\b|\bdetect/i;
 
@@ -87,7 +87,7 @@ const PS_SHELL = /System\.Net\.Sockets\.TCPClient\b[\s\S]*\b(?:iex|Invoke-Expres
 const MINER = /stratum\+(?:tcp|ssl|tls):\/\/|\bxmrig\b|\bminerd\b|\bcpuminer\b|--donate-level\b/i;
 const HTTP_RUN = /(?:curl|wget)\b[^\n|;]*\bhttp:\/\/(?!localhost|127\.)[^\n|;]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b|\b(?:iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]*\bhttp:\/\/(?!localhost|127\.)[^\n|]*\|\s*(?:iex|Invoke-Expression)\b/i;
 const LOCKED = /\bunzip\s+(?:-\w+\s+)*-P\s*\S|\b7z\s+[ex]\b[^\n]*\s-p\S|\bunrar\s+[ex]\b[^\n]*\s-p\S/;
-const PERSISTS = new RegExp(
+export const PERSISTS = new RegExp(
   [
     String.raw`\bcrontab\s+(?:-l\b[^\n]*\||-\s*$|[^\s-])`,
     String.raw`\/etc\/cron\.|\/etc\/systemd\/system\/|\bsystemctl\s+(?:--user\s+)?enable\b|Library\/Launch(?:Agents|Daemons)|\blaunchctl\s+(?:load|bootstrap)\b`,
@@ -97,7 +97,7 @@ const PERSISTS = new RegExp(
   ].join('|'),
   'im',
 );
-const PRIVILEGE = /\bNOPASSWD\b|\/etc\/sudoers|\bvisudo\b|\bchmod\s+(?:[ugoa]*\+[rwx]*s|[2467][0-7]{3})\b|\bsetcap\s/;
+export const PRIVILEGE = /\bNOPASSWD\b|\/etc\/sudoers|\bvisudo\b|\bchmod\s+(?:[ugoa]*\+[rwx]*s|[2467][0-7]{3})\b|\bsetcap\s/;
 const PROTECTION = /\bSet-MpPreference\b[^\n]*(?:-Disable\w*|Exclusion)|\bAdd-MpPreference\b[^\n]*Exclusion|\bsetenforce\s+0\b|\bspctl\s+--master-disable|\bcsrutil\s+disable|\bnetsh\s+advfirewall\s+set\s+\w+\s+state\s+off|\bufw\s+disable\b/i;
 const WIPE = /\brm\s+-[a-z]*(?:rf|fr)[a-z]*\s+(?:--no-preserve-root\s+)?["']?(?:\/\*?|~\/?\*?|\$HOME\/?\*?|\$\{HOME\}\/?\*?)["']?(?=\s|$|[;&|)])|\bshutil\.rmtree\s*\(\s*(?:["'](?:\/|~)["']|Path\.home\(\)|os\.path\.expanduser\(\s*["']~["']\s*\))\s*[,)]|\bRemove-Item\b[^\n]*-Recurse[^\n]*(?:["']?[A-Z]:\\["']?|\$env:USERPROFILE["']?|\$HOME["']?)(?=\s|$)|\bmkfs\.\w+\s+\/dev\/|\bdd\s+[^\n]*\bof=\/dev\/(?:sd|nvme|disk|hd)|\bformat\s+[a-z]:(?=\s|$)/i;
 const IP = /\bhttps?:\/\/((?:\d{1,3}\.){3}\d{1,3})\b|\b((?:\d{1,3}\.){3}\d{1,3}):\d{2,5}\b/g;

@@ -8,9 +8,11 @@ import { repoSlug, parseRepoUrl } from '../core/repo.js';
 import type { HttpClient, RepoRef, SkillFacts, SkillReport, SourceAdapter, Subject } from '../core/types.js';
 import { TooLargeError } from './http.js';
 import { addFile, emptySkill, LIMITS, readSkillDir, scanTarGz, type SkillFiles } from '../skills/files.js';
+import { seal } from '../skills/fingerprint.js';
 import { frontMatter } from '../skills/frontmatter.js';
-import { inspect } from '../skills/hidden.js';
-import { OfficialSkills, parseIndex, plainName, type FetchedFrom } from '../skills/official.js';
+import { inspect, type Inspection } from '../skills/hidden.js';
+import { KNOWN_BAD_RULE } from '../skills/known-bad.js';
+import { OfficialSkills, parseIndex, plainName, sourceOf, type FetchedFrom } from '../skills/official.js';
 import { INDEX_KEYS, openSigned } from '../skills/signature.js';
 
 /** rebuilt every night from verified-sources.json, so a newly listed company needs no release */
@@ -112,6 +114,10 @@ export class SkillAdapter implements SourceAdapter<SkillFacts> {
       facts.errors.push(`couldn't load the list of official skills: ${e instanceof Error ? e.message : String(e)}`);
       return undefined;
     });
+    if (s.plugins) {
+      const listed = repo && official?.sourceFor(repo);
+      facts.marketplace = listed ? { source: sourceOf(listed) } : official ? {} : { unchecked: true };
+    }
     const from: FetchedFrom | undefined = repo && (s.version ? { repo, ref: s.version } : { repo });
     const parts = divide(tree, new Set(folders));
     for (const folder of folders) facts.skills.push(report(tree, folder, parts.get(folder)!, mdAt.get(folder), official, from, facts.errors));
@@ -287,7 +293,12 @@ function report(tree: Tree, folder: string, part: Part, mdAt: string | undefined
   // the spec limits names to lowercase letters, digits and dashes: anything else could carry instructions
   const name = plainName(fm.fields.get('name') ?? '').slice(0, 64) || plainName(posix.basename(folder)).slice(0, 64) || 'skill';
   // half a skill proves nothing either way, so nothing is looked for in one
-  const found = part.cut ? { files: skill.files.size, scripts: 0, findings: [], bundled: [] } : inspect(skill, folder ? posix.basename(folder) : undefined);
+  const found: Inspection = part.cut ? { files: skill.files.size, scripts: 0, findings: [], bundled: [] } : inspect(skill, folder ? posix.basename(folder) : undefined);
+  // the skill's own files: what's inside an archive is already part of the archive's bytes
+  const own = new Map([...skill.files].filter(([p]) => !p.includes('!/')));
+  // a sample from a list of reported skills. one matching file is enough, so even half a skill can match
+  const bad = official?.knownBad(own, skill.links);
+  if (bad) found.findings.unshift({ rule: KNOWN_BAD_RULE, kind: 'harmful', what: `Matches a skill reported as malicious: ${bad.name} (${bad.source})`, file: bad.file ?? 'SKILL.md', more: 0 });
   let origin: SkillReport['origin'];
   try {
     origin = official ? official.match({ skill, fm, name, ...(skillMd !== undefined && { skillMd }) }, from && { ...from, path: folder }) : { match: 'unchecked', reason: 'the list of official skills could not be loaded' };
@@ -295,5 +306,5 @@ function report(tree: Tree, folder: string, part: Part, mdAt: string | undefined
     errors.push(`comparing ${name} failed: ${e instanceof Error ? e.message : String(e)}`);
     origin = { match: 'unchecked', reason: 'the comparison failed' };
   }
-  return { path: folder, name, files: found.files, scripts: found.scripts, findings: found.findings, bundled: found.bundled, origin, ...(part.cut && { unread: TOO_LARGE }) };
+  return { path: folder, name, files: found.files, scripts: found.scripts, findings: found.findings, bundled: found.bundled, origin, ...(part.cut ? { unread: TOO_LARGE } : { digest: seal(own, skill.links) }) };
 }

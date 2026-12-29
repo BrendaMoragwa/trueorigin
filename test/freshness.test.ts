@@ -72,7 +72,9 @@ describe('brand-new packages (fake network)', () => {
   });
 
   it('popular packages never pay for the age lookup', async () => {
-    const { v, http } = verify({ 'registry.npmjs.org/axios/latest': manifest('axios', 'axios/axios'), ...raw('axios/axios', 'axios') }, 'axios', { axios: 1e8 });
+    // deps.dev dates the version, as it does for anything older than a few minutes
+    const dated = { 'api.deps.dev/v3/systems/npm/packages/axios/versions/1.0.0': { publishedAt: daysAgo(400) } };
+    const { v, http } = verify({ 'registry.npmjs.org/axios/latest': manifest('axios', 'axios/axios'), ...raw('axios/axios', 'axios'), ...dated }, 'axios', { axios: 1e8 });
     assert.equal((await v).verdict, 'LIKELY_OFFICIAL');
     assert.ok(!http.calls.some((c) => /deps\.dev\/v3\/systems\/npm\/packages\/axios$/.test(c) || c === 'https://registry.npmjs.org/axios'));
   });

@@ -50,6 +50,7 @@ export function formatVerdict(v: Verdict, { evidence = true, level = false, from
   if (evidence && v.skills && v.skills.length > 1) return [head, ...skillTable(v, v.skills, level, width)].join('\n');
   if (evidence && v.parts) return [head, '', ...partRows(v.parts, width), ...(level ? ['', ...v.evidence.flatMap((e) => evidenceLine(e, width))] : [])].join('\n');
   const lines = [head, ...wrap(v.summary, width ? width - 3 : Infinity).map((l) => `  ${l}`)];
+  if (v.caution) lines.push(...wrap(`Note: ${v.caution}`, width ? width - 3 : Infinity).map((l) => `  ${l}`));
   if (v.canonical) lines.push(`  ${c.bold('Official source:')} ${displayPurl(v.canonical)}`);
   if (evidence) for (const e of v.evidence) lines.push(...evidenceLine(e, width));
   return lines.join('\n');

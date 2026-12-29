@@ -30,14 +30,18 @@ Those are the only hosts it will contact; any other address is refused in the co
 
 ## What it reads on your machine
 
-- As a Claude Code hook: the shell command Claude is about to run, and for an edit to a dependency file, that file and any requirements files it includes.
-- With `trueorigin scan` or the `scan_project` tool: the dependency files and lockfiles in the folder you point it at. Only files with those names are read.
+- As a Claude Code hook: the shell command Claude is about to run (and, to work out whether a command touches trueorigin's own record, the values of the environment variables the command names), and for an edit to a dependency file or an MCP server config (`.mcp.json` and the like), that file and any requirements files it includes. When Claude loads a skill, or you type one as `/name`, the hook reads that skill's folder, and the skills folders it has to look through to find it. Nothing in them is sent anywhere.
+- With `trueorigin scan` or the `scan_project` tool: the dependency files, MCP server configs and lockfiles in the folder you point it at. Only files with those names are read. From an MCP config, only each server's command and address are looked at; environment values and headers in it are not read, stored or sent.
 - When you check a skill folder (`skill:./folder`): the files in that folder.
 - With `trueorigin scan --skills`: the skills folders of AI agents in your home folder and the current project (such as `~/.claude/skills` or `.codex/skills`), and the list of Claude Code plugins you've installed, to find their skills. Only those folders are read, and nothing in them is sent anywhere. The comparison with the list of official skills happens on your machine.
 
 ## What it keeps
 
-Answers from the services above are cached on your machine for up to 6 hours, so repeat checks are fast: `%LOCALAPPDATA%\trueorigin\cache` on Windows, `~/.cache/trueorigin` elsewhere. Nothing else is stored. Delete the folder at any time, or pass `--no-cache`.
+Answers from the services above are cached on your machine for up to 6 hours, so repeat checks are fast: `%LOCALAPPDATA%\trueorigin\cache` on Windows, `~/.cache/trueorigin` elsewhere. Delete the folder at any time, or pass `--no-cache`.
+
+For each skill that passed the install check, and each skill folder the hook has seen load, it keeps a fingerprint: a hash of the folder's file names and contents, with the skill's name, the folder's path, what was checked and the day. For a folder it also keeps the names of the files with a hash of each, and a hash of each thing the skill can reach (a web address, a library, an install command). That is how it can tell later that a skill's files changed, and what the change added. The addresses, library names and commands themselves are not stored. The file is `%LOCALAPPDATA%\trueorigin\seals.json` on Windows and `~/.local/state/trueorigin/seals.json` elsewhere, signed with a random key kept apart from it in `~/.config/trueorigin/seals.key`, so that a change made by anything else is noticed. Neither holds file contents, and neither is ever sent anywhere. Deleting both is safe: skills checked before are then treated as ones trueorigin hasn't seen. Deleting or editing `seals.json` on its own is taken as that outside change, and from then on the hook asks once about each skill it has no record of. Setting `TRUEORIGIN_STATE_DIR` puts both files in the folder you name.
+
+Nothing else is stored.
 
 ## Contact
 

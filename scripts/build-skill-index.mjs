@@ -1,56 +1,80 @@
 #!/usr/bin/env node
-// builds skills-index.json in two steps. first it checks every claim on the list: does the company's
-// page still name the repo, and is the repo's owner a GitHub organization verified for the company's
-// site (docs/adr/0004). then it fingerprints every version of every skill in the repos that passed,
-// read from git history without downloading file contents (a blob:none partial clone).
+// builds skills-index.json from three kinds of source (docs/adr/0005):
+//   company    the list's claims, checked two ways (docs/adr/0004): the company's page still names the
+//              repo, and the repo's owner is a GitHub organization verified for the company's site
+//   directory  the repos a public plugin directory points at. the list names the directories
+//   community  skill repos found by their GitHub topics, above a floor on stars. nobody vouches for these
+// then it fingerprints every version of every skill in those repos, read from git history without
+// downloading file contents (a blob:none partial clone), and adds the fingerprints of skills reported
+// as malicious (data/skills/known-bad.json), minus any hash a skill on the index shares.
 // runs nightly in ci (.github/workflows/skill-index.yml). needs git, `npm run build` first, and
 // GITHUB_TOKEN: any token will do, it only reads public data.
 //
-//   node scripts/build-skill-index.mjs [--sources data/skills/verified-sources.json] [--out skills-index.json]
-//        [--cache .cache/skill-index] [--previous yesterdays-skills-index.signed] [--proof-only]
+//   node scripts/build-skill-index.mjs [--sources data/skills/verified-sources.json] [--known-bad data/skills/known-bad.json]
+//        [--out skills-index.json] [--cache .cache/skill-index] [--previous yesterdays-skills-index.signed]
+//        [--proof-only] [--discover-only]
 
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
-import { SuffixList } from '../dist/core/domain.js';
 import { mapLimit } from '../dist/core/limit.js';
 import { encodeSketch, folderDigest, lineSketch, sampleOf } from '../dist/skills/fingerprint.js';
 import { frontMatter } from '../dist/skills/frontmatter.js';
-import { AUTHOR, INDEX_SCHEMA, plainName } from '../dist/skills/official.js';
+import { badProblems, indexBad } from '../dist/skills/known-bad.js';
+import { INDEX_SCHEMA, plainName } from '../dist/skills/official.js';
 import { backed, lookAlikes, namesRepo, orgProof, ownersQuery, siteProof } from '../dist/skills/proof.js';
 import { openSigned } from '../dist/skills/signature.js';
 import { approved, onSite, sourceProblems } from '../dist/skills/sources.js';
+import { AGENT, firstLine, readPage, retry, shown, suffixList } from './lib/web.mjs';
 
 const run = promisify(execFile);
 const { values: args } = parseArgs({
   options: {
     sources: { type: 'string', default: 'data/skills/verified-sources.json' },
+    'known-bad': { type: 'string', default: 'data/skills/known-bad.json' },
     out: { type: 'string', default: 'skills-index.json' },
     cache: { type: 'string', default: '.cache/skill-index' },
     // yesterday's index: the last answer for a proof page that can't be read tonight
     previous: { type: 'string' },
     // check the claims and stop. exits 1 if any has no proof: this is what a pull request to the list runs
     'proof-only': { type: 'boolean', default: false },
+    // list the directory and community repos the build would read, and stop. needs no token
+    'discover-only': { type: 'boolean', default: false },
   },
 });
 
 // enough history for any real skill; a folder changed more often than this keeps its newest versions
 const MAX_VERSIONS = 400;
 const REF = 'refs/trueorigin/head';
-const AGENT = 'trueorigin-skill-index';
-const PSL = 'https://publicsuffix.org/list/public_suffix_list.dat';
-// a docs page is a few hundred KB. the largest proof page on the list today is a little over 3 MB
-const MAX_PAGE = 16 * 1024 * 1024;
+// a plugin directory's listing. anthropic's is 200 KB
+const MAX_LISTING = 8 * 1024 * 1024;
 // repos fetched at the same time. git and the network do the work, so more than this mostly adds retries
-const CLONES = 4;
+const CLONES = 6;
+const REPO_NAME = /^[a-z0-9-]+\/[a-z0-9._-]+$/;
+const GITHUB_REPO = /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/;
 
 const list = JSON.parse(await readFile(args.sources, 'utf8'));
 const problems = sourceProblems(list);
 if (problems.length) {
   console.error(`${args.sources} has problems:\n  ${problems.join('\n  ')}`);
   process.exit(1);
+}
+const badList = JSON.parse(await readFile(args['known-bad'], 'utf8'));
+const badIssues = badProblems(badList);
+if (badIssues.length) {
+  console.error(`${args['known-bad']} has problems:\n  ${badIssues.join('\n  ')}`);
+  process.exit(1);
+}
+
+// every repo a company claims, proven or not: one that failed its proof must not come back as a community repo
+const claimed = new Set(list.entries.flatMap((c) => c.repos.map((r) => r.repo.toLowerCase())));
+
+if (args['discover-only']) {
+  const [directory, community] = await Promise.all([directoryRepos(list.directories ?? [], claimed), communityRepos(list.community, claimed)]);
+  for (const s of [...directory, ...community]) console.log(`${s.kind.padEnd(9)} ${s.repo.padEnd(50)} ${s.company}${s.community ? `  ${s.community.stars} stars, since ${s.community.since}` : ''}${s.state === 'retired' ? '  (archived)' : ''}`);
+  process.exit(0);
 }
 
 const { claims, held } = await checkClaims(list.entries);
@@ -67,19 +91,57 @@ const official = claims.filter((c) => c.ok);
 const read = await mapLimit(official, CLONES, ({ company, r }) => repoSkills(r, company));
 for (const [i, { company, r, proof }] of official.entries()) {
   const { found, others } = read[i];
-  const source = sources.push({ company: company.company, repo: r.repo.toLowerCase(), state: r.state, proof, ...(others.length && { others }) }) - 1;
+  const source = sources.push({ kind: 'company', company: company.company, repo: r.repo.toLowerCase(), state: r.state, proof, ...(others.length && { others }) }) - 1;
   for (const s of found) skills.push({ source, ...s });
   versions += found.reduce((n, s) => n + s.versions.length, 0);
   console.error(`${r.repo}: ${found.length} skills${others.length ? `, left out ${others.length} plugins by others (${others.map(([, by]) => by).join(', ')})` : ''}`);
 }
+
+// repos nobody on the list claims. one that can't be read tonight is left out, it doesn't stop the build
+const [directory, community] = await Promise.all([directoryRepos(list.directories ?? [], claimed), communityRepos(list.community, claimed)]);
+const extra = [...directory, ...community];
+const more = await mapLimit(extra, CLONES, (e) =>
+  repoSkills({ repo: e.repo }, { company: e.company }).catch((err) => {
+    console.error(`${e.repo}: left out (${firstLine(err)})`);
+    return undefined;
+  }),
+);
+const left = { directory: 0, community: 0 };
+for (const [i, e] of extra.entries()) {
+  const got = more[i];
+  if (!got?.found.length) {
+    if (got) console.error(`${e.repo}: no skills`);
+    left[e.kind]++;
+    continue;
+  }
+  const source = sources.push({ kind: e.kind, company: e.company, repo: e.repo, state: e.state, proof: e.proof, ...(e.community && { community: e.community }) }) - 1;
+  for (const s of got.found) skills.push({ source, ...s });
+  versions += got.found.reduce((n, s) => n + s.versions.length, 0);
+  console.error(`${e.repo}: ${got.found.length} skills (${e.kind})`);
+}
+console.error(`${directory.length - left.directory} of ${directory.length} directory repos and ${community.length - left.community} of ${community.length} community repos have skills`);
+
 for (const company of list.entries) {
   if (company.index && !held.has(company.company)) sites.push(await siteIndex(company, company.index));
 }
 
-const index = { schema: INDEX_SCHEMA, built: new Date().toISOString(), sources, skills, sites };
+// a reported sample that is also a published version of a skill on the index is a mislabel, and a
+// file it shares with one proves nothing. neither goes in
+const published = new Set(skills.flatMap((s) => s.versions.map(([d]) => d)));
+for (const set of badList.sets) {
+  for (const [digest, { name }] of Object.entries(set.skills)) {
+    if (!published.has(digest)) continue;
+    console.error(`known-bad: ${set.source}: ${name} is a version of a skill on the index, left out`);
+    delete set.skills[digest];
+  }
+}
+const bad = indexBad(badList, new Set(skills.flatMap((s) => Object.values(s.files))));
+
+const index = { schema: INDEX_SCHEMA, built: new Date().toISOString(), sources, skills, sites, bad };
 const json = `${JSON.stringify(index)}\n`;
 await writeFile(args.out, json);
-console.error(`${sources.length} repos, ${skills.length} skills, ${versions} versions, ${sites.length} sites, ${(json.length / 1024).toFixed(0)} KiB -> ${args.out}`);
+const reported = bad.reduce((n, b) => n + Object.keys(b.digests).length, 0);
+console.error(`${sources.length} repos, ${skills.length} skills, ${versions} versions, ${sites.length} sites, ${reported} reported skills, ${(json.length / 1024).toFixed(0)} KiB -> ${args.out}`);
 
 // ---- the claims: is each repo on the list really the company's? (docs/adr/0004)
 
@@ -156,31 +218,6 @@ async function report(claims, held, entries) {
   return count['left out'] + count.held;
 }
 
-/** the page's text, or why there is none: `gone` is a definite no, `unread` means we couldn't find out */
-async function readPage(url, websites) {
-  let res;
-  try {
-    res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(30_000), headers: { 'user-agent': AGENT, accept: 'text/html,*/*;q=0.8' } });
-  } catch (e) {
-    return { unread: e.cause?.code ?? e.name };
-  }
-  // a page that moved off the company's site no longer speaks for the company
-  if (!onSite(res.url, websites)) return { gone: `now redirects to ${new URL(res.url).hostname}` };
-  if (res.status === 404 || res.status === 410) return { gone: `returns ${res.status}` };
-  if (!res.ok) return { unread: `status ${res.status}` };
-  const chunks = [];
-  let size = 0;
-  try {
-    for await (const chunk of res.body) {
-      chunks.push(chunk);
-      if ((size += chunk.length) > MAX_PAGE) break;
-    }
-  } catch (e) {
-    return { unread: e.cause?.code ?? e.name };
-  }
-  return { text: Buffer.concat(chunks).toString('utf8'), cut: size > MAX_PAGE };
-}
-
 /** repo (lowercased) -> what github says about it and its owner. null for a repo that isn't there */
 async function repoOwners(repos, token) {
   const out = new Map();
@@ -205,12 +242,6 @@ async function repoOwners(repos, token) {
   return out;
 }
 
-async function suffixList() {
-  const res = await fetch(PSL, { signal: AbortSignal.timeout(30_000), headers: { 'user-agent': AGENT } });
-  if (!res.ok) throw new Error(`publicsuffix.org returned ${res.status}`);
-  return SuffixList.parse(await res.text());
-}
-
 /** repo -> proof in the published index this build replaces. none on the first run, or from an older schema */
 async function previousProofs(file) {
   if (!file || !existsSync(file)) return new Map();
@@ -222,7 +253,79 @@ async function previousProofs(file) {
     console.error(`${file}: not used (${e.message})`);
     return new Map();
   }
-  return new Map(old.schema === INDEX_SCHEMA ? old.sources.map((s) => [s.repo, s.proof]) : []);
+  return new Map(old.schema === INDEX_SCHEMA ? old.sources.filter((s) => s.kind === 'company').map((s) => [s.repo, s.proof]) : []);
+}
+
+// ---- repos nobody on the list claims (docs/adr/0005)
+
+/**
+ * the repos a plugin directory points at. the listing is a json file with a `plugins` list, each with
+ * a `source` that may be a git url; anthropic's marketplace.json is the shape. the plugin's author
+ * line is the publisher's name, or the account that owns the repo when there is none
+ */
+async function directoryRepos(directories, claimed) {
+  const out = new Map();
+  for (const d of directories) {
+    const url = `https://raw.githubusercontent.com/${d.repo}/HEAD/${d.file}`;
+    const listing = await retry(async () => {
+      const res = await fetch(url, { signal: AbortSignal.timeout(30_000), headers: { 'user-agent': AGENT } });
+      if (!res.ok) throw new Error(`${url}: ${res.status}`);
+      const text = await res.text();
+      if (text.length > MAX_LISTING) throw new Error(`${url}: too large`);
+      return JSON.parse(text);
+    });
+    let n = 0;
+    for (const p of Array.isArray(listing?.plugins) ? listing.plugins : []) {
+      const m = typeof p?.source?.url === 'string' && GITHUB_REPO.exec(p.source.url);
+      if (!m) continue;
+      const repo = `${m[1]}/${m[2]}`.toLowerCase();
+      if (claimed.has(repo) || out.has(repo) || repo === d.repo.toLowerCase()) continue;
+      const author = typeof p.author === 'string' ? p.author : p.author?.name;
+      out.set(repo, { kind: 'directory', company: shown(author) ?? m[1], repo, state: 'current', proof: { directory: d.repo.toLowerCase() } });
+      n++;
+    }
+    console.error(`${d.repo}: points at ${n} repos`);
+  }
+  return [...out.values()];
+}
+
+/**
+ * skill repos by their GitHub topics, most starred first, forks left out. search returns a thousand
+ * at most per query, and the floor on stars keeps it well under. an archived repo counts as retired
+ */
+async function communityRepos(rule, claimed) {
+  if (!rule) return [];
+  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+  const headers = { 'user-agent': AGENT, accept: 'application/vnd.github+json', ...(token && { authorization: `bearer ${token}` }) };
+  const found = new Map();
+  const pages = Math.ceil(rule.max_repos / 100);
+  for (const topic of rule.topics) {
+    for (let page = 1; page <= pages; page++) {
+      const q = `topic:${topic} stars:>=${rule.min_stars} fork:false`;
+      const json = await retry(async () => {
+        const res = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&sort=stars&order=desc&per_page=100&page=${page}`, { headers, signal: AbortSignal.timeout(30_000) });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok || !Array.isArray(j.items)) throw new Error(`github search: ${j.message ?? res.status}`);
+        return j;
+      });
+      for (const r of json.items) {
+        const repo = String(r.full_name).toLowerCase();
+        if (!REPO_NAME.test(repo) || claimed.has(repo) || found.has(repo)) continue;
+        found.set(repo, {
+          kind: 'community',
+          company: shown(r.owner?.login) ?? repo.slice(0, repo.indexOf('/')),
+          repo,
+          state: r.archived ? 'retired' : 'current',
+          proof: {},
+          community: { stars: Number(r.stargazers_count) || 0, since: String(r.created_at).slice(0, 10) },
+        });
+      }
+      if (json.items.length < 100) break;
+    }
+  }
+  const all = [...found.values()].sort((a, b) => b.community.stars - a.community.stars);
+  console.error(`community: ${all.length} repos with ${rule.min_stars}+ stars under ${rule.topics.join(', ')}, keeping ${Math.min(all.length, rule.max_repos)}`);
+  return all.slice(0, rule.max_repos);
 }
 
 // ---- one repo
@@ -353,8 +456,7 @@ function authorElse(m, repo, company) {
   const ourLink = (u) => onSite(u, company.websites) || new RegExp(`^https://github\\.com/${owner}(?:/|$)`, 'i').test(u);
   if (names.some(isUs) || links.some(ourLink)) return undefined;
 
-  const shown = (names[0] ?? '').normalize('NFKD').replace(/[^A-Za-z0-9 .,&'()-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
-  return AUTHOR.test(shown) ? shown : 'another author';
+  return shown(names[0]) ?? 'another author';
 }
 
 /** blob id -> text. fetches what the partial clone doesn't have yet, 500 ids per request */
@@ -375,18 +477,6 @@ async function readBlobs(git, fetchBlobs, ids) {
     p = nl + 1 + Number(size) + 1;
   }
   return out;
-}
-
-async function retry(fn, waits = [2000, 8000]) {
-  for (let i = 0; ; i++) {
-    try {
-      return await fn();
-    } catch (e) {
-      if (i >= waits.length) throw e;
-      console.error(`retrying after: ${String(e.stderr ?? e.message).trim().split('\n')[0]}`);
-      await new Promise((r) => setTimeout(r, waits[i]));
-    }
-  }
 }
 
 /** path -> blob id for every file under a tree. submodules are left out: github tarballs leave them out too */

@@ -15,6 +15,10 @@ export class FakeHttp implements HttpClient {
     if (typeof r === 'string') return { status: 200, body: r }; // raw files like pyproject.toml
     return { status: 200, body: JSON.stringify(r) };
   }
+
+  async status(url: string): Promise<number> {
+    return (await this.get(url)).status;
+  }
 }
 
 // keys are host+path. the downloads api is answered from the `downloads` map.

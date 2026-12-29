@@ -248,10 +248,11 @@ const SAY: Record<string, string> = {
   'frees-ai': 'It starts an AI with its safety prompts turned off',
 };
 
-/** folder: the skill's folder name, when it has one, for the spec checks */
-export function inspect(skill: SkillFiles, folder?: string): Inspection {
-  const raw: Omit<Finding, 'more'>[] = [];
-  const add = (rule: string, kind: FindingKind, file: string, line?: number, what = SAY[rule]!) => raw.push(line ? { rule, kind, what, file, line } : { rule, kind, what, file });
+/**
+ * the files that can be read as text, and which of those are code (path -> language).
+ * `hidden` is told about the ones that can't be read: compiled programs, scripts that aren't text.
+ */
+export function readable(skill: SkillFiles, hidden: (rule: 'compiled' | 'unreadable-script', file: string) => void = () => {}): { texts: Map<string, string>; scripts: Map<string, string> } {
   const texts = new Map<string, string>();
   const scripts = new Map<string, string>();
 
@@ -261,13 +262,13 @@ export function inspect(skill: SkillFiles, folder?: string): Inspection {
     if (OFFICE.test(path)) continue;
     // "MZ" at the start of a text file is just text
     if ((kind === 'program' && !(data[0] === 0x4d && data[1] === 0x5a && !data.subarray(0, 512).includes(0))) || COMPILED.has(ext)) {
-      add('compiled', 'hidden', path);
+      hidden('compiled', path);
       continue;
     }
     if (kind === 'archive' || ARCHIVE.test(path)) continue; // its members are files of their own
     const utf16 = (data[0] === 0xff && data[1] === 0xfe) || (data[0] === 0xfe && data[1] === 0xff);
     if (!utf16 && looksBinary(data)) {
-      if (LANG[ext]) add('unreadable-script', 'hidden', path);
+      if (LANG[ext]) hidden('unreadable-script', path);
       continue;
     }
     const text = utf16 ? decodeUtf16(data) : data.toString('utf8');
@@ -279,6 +280,14 @@ export function inspect(skill: SkillFiles, folder?: string): Inspection {
     }
     if (lang && !path.toLowerCase().endsWith('.d.ts')) scripts.set(path, lang);
   }
+  return { texts, scripts };
+}
+
+/** folder: the skill's folder name, when it has one, for the spec checks */
+export function inspect(skill: SkillFiles, folder?: string): Inspection {
+  const raw: Omit<Finding, 'more'>[] = [];
+  const add = (rule: string, kind: FindingKind, file: string, line?: number, what = SAY[rule]!) => raw.push(line ? { rule, kind, what, file, line } : { rule, kind, what, file });
+  const { texts, scripts } = readable(skill, (rule, file) => add(rule, 'hidden', file));
 
   // code hiding under another file type: a script imports a file that isn't named like code
   for (const [path, lang] of scripts) {

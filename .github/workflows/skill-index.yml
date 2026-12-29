@@ -1,18 +1,19 @@
 name: skill index
 
 # every night and whenever the list changes: checks each claim on the list (the company's page still
-# names the repo, the repo's owner is a verified organization on the company's site), then rebuilds
-# the fingerprints of every official skill and signs the result. it goes to the skill-index branch,
-# where the checker downloads it and refuses it without the signature. main is never written to.
-# a pull request that changes the list only gets its claims checked.
+# names the repo, the repo's owner is a verified organization on the company's site), reads the repos
+# the plugin directories point at and the skill repos GitHub topics turn up, then rebuilds the
+# fingerprints of every skill in all of them, adds the known-bad fingerprints and signs the result.
+# it goes to the skill-index branch, where the checker downloads it and refuses it without the
+# signature. main is never written to. a pull request that changes a list only gets it checked.
 on:
   schedule:
     - cron: '17 3 * * *'
   push:
     branches: [main]
-    paths: [data/skills/verified-sources.json, scripts/build-skill-index.mjs, src/skills/**]
+    paths: [data/skills/**, scripts/build-skill-index.mjs, src/skills/**]
   pull_request:
-    paths: [data/skills/verified-sources.json]
+    paths: [data/skills/**]
   workflow_dispatch:
 
 permissions:
@@ -46,7 +47,7 @@ jobs:
   build:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 120
     # the signing key lives in this environment, which only hands it to runs from main
     environment: skill-index
     permissions:
@@ -61,14 +62,26 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run build
+      # the partial clones from the last run: a few hundred repos are fetched as updates, not from scratch
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/skill-cache
+          key: skill-cache-${{ github.run_id }}
+          restore-keys: skill-cache-
       # the last answer for any proof page that can't be read tonight. there is none on the very first run
       - name: yesterday's index
         run: curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/skill-index/skills-index.signed" -o "$RUNNER_TEMP/previous.signed" || echo "no earlier index"
-      # a repo that can't be read fails the build, so yesterday's index stays up instead of one with gaps
+      # a company repo that can't be read fails the build, so yesterday's index stays up instead of one with
+      # gaps. a directory or community repo that can't be read is left out for the night
       - run: node scripts/build-skill-index.mjs --out "$RUNNER_TEMP/skills-index.json" --cache "$RUNNER_TEMP/skill-cache" --previous "$RUNNER_TEMP/previous.signed"
         env:
-          # read-only use: asks github who owns each repo. the publish step below is the only one that writes
+          # read-only use: asks github who owns each repo and searches topics. the publish step below is the only one that writes
           GITHUB_TOKEN: ${{ github.token }}
+      # how often tonight's real updates would have asked the user (test/eval/expected.json). a miss is
+      # reported, not fatal: the index still has to go out
+      - name: measure the change rule on real updates
+        continue-on-error: true
+        run: node scripts/eval-updates.mjs history --index "$RUNNER_TEMP/skills-index.json" --cache "$RUNNER_TEMP/skill-cache" --per-repo 10 --expect test/eval/expected.json | tee -a "$GITHUB_STEP_SUMMARY"
       # the key is in this step's environment only, not the build's, which reads other people's repos and pages
       - name: sign
         run: node scripts/sign-skill-index.mjs "$RUNNER_TEMP/skills-index.json" "$RUNNER_TEMP/skills-index.signed"

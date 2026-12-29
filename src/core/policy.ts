@@ -28,6 +28,13 @@ export function actionFor(r: Outcome, mode: Mode): Action {
   return mode === 'block' && isFake(r.verdict) ? 'block' : 'warn';
 }
 
+/**
+ * the skills in a result that got through without being confirmed: not official, and nothing
+ * stopping them. these are the ones a seal is kept for (skills/seals.ts)
+ */
+export const unconfirmedSkills = (r: Pick<Decision, 'skills'>): { digest: string; name: string }[] =>
+  (r.skills ?? []).filter((s) => !isOfficial(s.verdict) && !stops(s)).flatMap((s) => (s.digest ? [{ digest: s.digest, name: s.name }] : []));
+
 // 0 official, 2 can't confirm, 3 stopped (1 is reserved for errors)
 export const exitCodeFor = (r: Outcome): number => (stops(r) ? 3 : isOfficial(r.verdict) ? 0 : 2);
 

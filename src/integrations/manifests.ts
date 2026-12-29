@@ -9,17 +9,18 @@ import { normalizePypi } from '../core/purl.js';
 import { parseSubject } from '../core/subject.js';
 import { pipSpecToInput, type InstallTargets } from './commands.js';
 import { isLockfile, lockfileDeps } from './lockfiles.js';
-import { DOTNET_PROJECT, isManifest, REQUIREMENTS } from './manifest-names.js';
+import { DOTNET_PROJECT, isManifest, isMcpConfig, REQUIREMENTS } from './manifest-names.js';
+import { mcpServersIn } from './mcp-config.js';
 import { depToInput } from './npm-args.js';
 import { inlineTable, tomlEntries, tomlString, tomlStrings } from './toml.js';
 
 const MAX_BYTES = 1024 * 1024;
 // lockfiles of big apps run to several MB
 const MAX_LOCK_BYTES = 32 * 1024 * 1024;
-// gradle keeps its version catalog one level down
-const NESTED = ['gradle/libs.versions.toml'];
+// gradle keeps its version catalog one level down, and some editors keep their mcp servers in their own folder
+const NESTED = ['gradle/libs.versions.toml', '.cursor/mcp.json', '.vscode/mcp.json'];
 const DEP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'] as const;
-const LISTED = 'package.json, requirements*.txt, pyproject.toml, Cargo.toml, *.csproj, packages.config, pom.xml or build.gradle';
+const LISTED = 'package.json, requirements*.txt, pyproject.toml, Cargo.toml, *.csproj, packages.config, pom.xml, build.gradle or .mcp.json';
 
 export interface Dependency {
   input: string;
@@ -121,6 +122,7 @@ export async function dependenciesIn(file: string, text: string, root = dirname(
   if (name === 'build.gradle' || name === 'build.gradle.kts') return gradleDeps(text);
   if (name === 'libs.versions.toml') return versionCatalogDeps(text);
   if (DOTNET_PROJECT.test(name) || name === 'packages.config' || name === 'Directory.Packages.props') return dotnetDeps(text);
+  if (isMcpConfig(name)) return mcpServersIn(text);
   return [];
 }
 

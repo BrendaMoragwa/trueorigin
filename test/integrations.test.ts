@@ -61,6 +61,11 @@ describe('claude code hook', () => {
     assert.equal(failureOutput('boom', {}), undefined);
     assert.equal(failureOutput('boom', { policy: 'note' }), undefined);
     assert.equal(parse(failureOutput('boom', { policy: 'ask' }))?.permissionDecision, 'ask');
+    // the other events have no way to ask, and a crash of ours only stops a typed command under the strictest setting
+    assert.equal(failureOutput('boom', { policy: 'ask' }, 'UserPromptExpansion'), undefined);
+    assert.equal(failureOutput('boom', { policy: 'ask' }, 'PostToolUse'), undefined);
+    assert.deepEqual(JSON.parse(failureOutput('boom', { policy: 'official-only' }, 'UserPromptExpansion')!), { decision: 'block', reason: 'trueorigin could not check this (boom).' });
+    assert.equal(failureOutput('boom', { policy: 'official-only' }, 'PostToolUse'), undefined);
   });
 
   it('refuses a skill it could not check, whatever the setting', async () => {
@@ -114,7 +119,7 @@ describe('claude code hook', () => {
   it('set to official only, refuses what it cannot confirm and says the setting did it', async () => {
     const out = parse(await claudeCodeHook(engine, bash('npm i axios mystery'), { policy: 'official-only' }));
     assert.equal(out?.permissionDecision, 'deny');
-    assert.match(out!.permissionDecisionReason!, /only installs official sources:\n- npm:mystery: no evidence/);
+    assert.match(out!.permissionDecisionReason!, /only allows official sources:\n- npm:mystery: no evidence/);
     assert.doesNotMatch(out!.permissionDecisionReason!, /npm:axios:/);
     assert.equal(await claudeCodeHook(engine, bash('npm i axios'), { policy: 'official-only' }), undefined);
   });
@@ -292,6 +297,19 @@ describe('claude code hook on file edits', () => {
       let built = 0;
       assert.equal(await claudeCodeHook(() => (built++, engine()), tool('Write', { file_path: join(d, 'index.ts'), content: 'import "axois";' })), undefined);
       assert.equal(built, 0);
+    } finally {
+      await rm(d, { recursive: true, force: true });
+    }
+  });
+
+  it('denies an mcp config whose server runs a fake package, and lets a real one through', async () => {
+    const d = await dir();
+    const config = (pkg: string) => JSON.stringify({ mcpServers: { files: { command: 'npx', args: ['-y', pkg] }, local: { command: 'node', args: ['./server.js'] } } });
+    try {
+      const out = parse(await claudeCodeHook(engine, tool('Write', { file_path: join(d, '.mcp.json'), content: config('axois') })));
+      assert.equal(out?.permissionDecision, 'deny');
+      assert.match(out!.permissionDecisionReason!, /npm:axois/);
+      assert.equal(await claudeCodeHook(engine, tool('Write', { file_path: join(d, '.mcp.json'), content: config('axios') })), undefined);
     } finally {
       await rm(d, { recursive: true, force: true });
     }

@@ -33,7 +33,10 @@ export const sitePurl = (host: string) => `https://${host}`;
 export function toPurl(s: Subject): string {
   if (s.ecosystem === 'site') return sitePurl(s.name);
   // no purl type for skills either: the input form, normalized
-  if (s.ecosystem === 'skill') return s.local ? `skill:${s.name}` : `skill:${s.name}${s.version ? `@${s.version}` : ''}${s.skill ? `#${s.skill}` : ''}`;
+  if (s.ecosystem === 'skill') {
+    const kind = s.plugins ? 'plugin' : 'skill';
+    return s.local ? `${kind}:${s.name}` : `${kind}:${s.name}${s.version ? `@${s.version}` : ''}${s.skill ? `#${s.skill}` : ''}`;
+  }
   if (s.ecosystem !== 'github') return packagePurl(s.ecosystem, s.name, s.version);
   const [owner = '', repo = ''] = s.name.split('/');
   return githubPurl({ owner, repo });

@@ -6,6 +6,7 @@ import { after, describe, it } from 'node:test';
 import { installTargets } from '../src/integrations/commands.js';
 import { claudeCodeHook } from '../src/integrations/claude-hook.js';
 import { cargoDeps, packageJsonDeps, projectDependencies, pyprojectDeps, requirementsInputs } from '../src/integrations/manifests.js';
+import { mcpServersIn } from '../src/integrations/mcp-config.js';
 import { createTrueOrigin } from '../src/index.js';
 import { FakeHttp, router } from './helpers.js';
 
@@ -120,6 +121,38 @@ describe('projectDependencies', () => {
     await assert.rejects(projectDependencies(join(dir, 'notes.txt')), /Not a dependency file/);
     await assert.rejects(projectDependencies(dir), /No dependency files/);
     await assert.rejects(projectDependencies(join(dir, 'missing')), /No such file/);
+  });
+
+  it('reads the mcp servers a project configures, in the root file and the editor folders', async () => {
+    const dir = await project({
+      '.mcp.json': JSON.stringify({ mcpServers: { gh: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-github'] }, docs: { type: 'http', url: 'https://mcp.example.com/sse' } } }),
+      '.cursor/mcp.json': JSON.stringify({ mcpServers: { py: { command: 'uvx', args: ['mcp-server-fetch'] } } }),
+      '.vscode/mcp.json': JSON.stringify({ servers: { local: { command: 'node', args: ['server.js'] }, dev: { url: 'http://localhost:3000/mcp' } } }),
+    });
+    const { files, deps } = await projectDependencies(dir);
+    // root files first, then the editor folders. relative() spells the separator the platform's way
+    assert.deepEqual(files.map((f) => f.replaceAll('\\', '/')), ['.mcp.json', '.cursor/mcp.json', '.vscode/mcp.json']);
+    assert.deepEqual(deps.map((d) => d.input).sort(), ['@modelcontextprotocol/server-github', 'https://mcp.example.com', 'pypi:mcp-server-fetch']);
+  });
+});
+
+describe('mcpServersIn', () => {
+  it('turns each server into the package it runs or the site it is served from', () => {
+    const text = JSON.stringify({
+      mcpServers: {
+        a: { command: 'npx', args: ['-y', '@scope/server@1.2.0', '--root', '.'] },
+        b: { command: 'uvx', args: ['--from', 'mcp-server-git', 'mcp-server-git'] },
+        c: { command: 'docker', args: ['run', '-i', 'ghcr.io/x/y'] },
+        d: { url: 'https://mcp.notion.com/mcp' },
+        e: { httpUrl: 'https://mcp.notion.com/sse' },
+        f: { url: 'file:///tmp/sock' },
+        g: 'not a server',
+      },
+    });
+    assert.deepEqual(mcpServersIn(text), ['@scope/server@1.2.0', 'pypi:mcp-server-git', 'https://mcp.notion.com']);
+    assert.deepEqual(mcpServersIn(JSON.stringify({ servers: { v: { command: 'pipx', args: ['run', 'ruff'] } } })), ['pypi:ruff']);
+    assert.deepEqual(mcpServersIn('{"mcpServers":[]}'), []);
+    assert.deepEqual(mcpServersIn('not json'), []);
   });
 });
 

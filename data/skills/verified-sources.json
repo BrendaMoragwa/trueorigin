@@ -1,5 +1,20 @@
 {
-  "about": "Where the real skills live. Each entry is a claim: this repo belongs to this company, and \"proof\" is a page on the company's own website that names it. Nobody has to sign off on a claim. The nightly index build checks each one two ways: the proof page still names the repo, and the repo's owner is a GitHub organization verified for one of the company's websites. Both hold: official. One holds: official with one-way proof. Neither: left out. approved_by and approved_on are a maintainer's override for the exceptions, on a repo (to vouch for one with one-way proof) or on a company (when its website looks like one listed earlier). Official does not mean safe. state: current or retired. marketplace: true for a repo that also ships other people's plugins; only plugins whose manifest names the company count as theirs. See docs/adr/0004-two-way-proof.md.",
+  "about": "Where the real skills live. Each entry is a claim: this repo belongs to this company, and \"proof\" is a page on the company's own website that names it. Nobody has to sign off on a claim. The nightly index build checks each one two ways: the proof page still names the repo, and the repo's owner is a GitHub organization verified for one of the company's websites. Both hold: official. One holds: official with one-way proof. Neither: left out. approved_by and approved_on are a maintainer's override for the exceptions, on a repo (to vouch for one with one-way proof) or on a company (when its website looks like one listed earlier). Official does not mean safe. state: current or retired. marketplace: true for a repo that also ships other people's plugins; only plugins whose manifest names the company count as theirs. See docs/adr/0004-two-way-proof.md. Two more kinds of source are indexed without a claim here (docs/adr/0005-source-tiers.md): the repos each plugin directory under \"directories\" points at, which count as one-way proof, and the repos GitHub returns for the topics under \"community\" with at least min_stars stars, which nobody vouches for and are never called official.",
+  "directories": [
+    {
+      "repo": "anthropics/claude-plugins-official",
+      "file": ".claude-plugin/marketplace.json"
+    }
+  ],
+  "community": {
+    "topics": [
+      "agent-skills",
+      "claude-skills",
+      "claude-code-skills"
+    ],
+    "min_stars": 100,
+    "max_repos": 200
+  },
   "entries": [
     {
       "company": "Aave",
@@ -28,6 +43,27 @@
           "proof": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview",
           "approved_by": "Bresh",
           "approved_on": "2026-12-27"
+        },
+        {
+          "repo": "anthropics/claude-plugins-official",
+          "state": "current",
+          "proof": "https://code.claude.com/docs/en/plugins/install",
+          "marketplace": true
+        },
+        {
+          "repo": "anthropics/knowledge-work-plugins",
+          "state": "current",
+          "proof": "https://claude.com/plugins/"
+        },
+        {
+          "repo": "anthropics/financial-services",
+          "state": "current",
+          "proof": "https://claude.com/marketplace/plugins/youdotcom-agent-skills"
+        },
+        {
+          "repo": "anthropics/claude-quickstarts",
+          "state": "current",
+          "proof": "https://claude.com/blog/best-practices-for-computer-and-browser-use-with-claude"
         }
       ],
       "index": null
@@ -205,6 +241,11 @@
           "repo": "browser-use/browser-use",
           "state": "current",
           "proof": "https://docs.browser-use.com/open-source/skills"
+        },
+        {
+          "repo": "browser-use/browser-harness",
+          "state": "current",
+          "proof": "https://browser-use.com/posts/bitter-lesson-agent-harnesses"
         }
       ],
       "index": null
@@ -279,6 +320,16 @@
           "repo": "microsoft/skills",
           "state": "current",
           "proof": "https://learn.microsoft.com/en-us/sysinternals/downloads/debugview"
+        },
+        {
+          "repo": "microsoft/azure-skills",
+          "state": "current",
+          "proof": "https://learn.microsoft.com/azure/developer/azure-mcp-server/"
+        },
+        {
+          "repo": "dotnet/skills",
+          "state": "current",
+          "proof": "https://devblogs.microsoft.com/dotnet/extend-your-coding-agent-with-dotnet-skills"
         }
       ],
       "index": null
@@ -329,6 +380,21 @@
           "repo": "vercel-labs/agent-skills",
           "state": "current",
           "proof": "https://vercel.com/docs/agent-resources/skills"
+        },
+        {
+          "repo": "vercel-labs/deepsec",
+          "state": "current",
+          "proof": "https://vercel.com/labs"
+        },
+        {
+          "repo": "vercel-labs/academy-skills",
+          "state": "current",
+          "proof": "https://vercel.com/academy/slack-agents"
+        },
+        {
+          "repo": "vercel/vercel-plugin",
+          "state": "current",
+          "proof": "https://vercel.com/i/codex-plugins"
         }
       ],
       "index": {
@@ -371,11 +437,615 @@
       "websites": [
         "cloudflare.com"
       ],
-      "repos": [],
+      "repos": [
+        {
+          "repo": "cloudflare/skills",
+          "state": "current",
+          "proof": "https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/"
+        }
+      ],
       "index": {
         "url": "https://developers.cloudflare.com/.well-known/agent-skills/index.json"
       },
       "note": "Its own site publishes the list and fingerprints, so no repo is needed."
+    },
+    {
+      "company": "Dagster",
+      "websites": [
+        "dagster.io"
+      ],
+      "repos": [
+        {
+          "repo": "dagster-io/skills",
+          "state": "current",
+          "proof": "https://docs.dagster.io/getting-started/ai-tools/dagster-mcp"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Datadog Labs",
+      "websites": [
+        "datadoghq.com"
+      ],
+      "repos": [
+        {
+          "repo": "datadog-labs/agent-skills",
+          "state": "current",
+          "proof": "https://docs.datadoghq.com/llm_observability/build_with_ai/claude_code_skills/"
+        },
+        {
+          "repo": "datadog-labs/claude-code-plugin",
+          "state": "current",
+          "proof": "https://docs.datadoghq.com/mcp_server/setup/"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "dbt Labs",
+      "websites": [
+        "getdbt.com"
+      ],
+      "repos": [
+        {
+          "repo": "dbt-labs/dbt-agent-skills",
+          "state": "current",
+          "proof": "https://docs.getdbt.com/blog/dbt-agent-skills"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Encore",
+      "websites": [
+        "encore.dev"
+      ],
+      "repos": [
+        {
+          "repo": "encoredev/skills",
+          "state": "current",
+          "proof": "https://encore.dev/pricing"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Expo",
+      "websites": [
+        "expo.dev"
+      ],
+      "repos": [
+        {
+          "repo": "expo/skills",
+          "state": "current",
+          "proof": "https://docs.expo.dev/skills/"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Firecrawl",
+      "websites": [
+        "firecrawl.dev"
+      ],
+      "repos": [
+        {
+          "repo": "firecrawl/skills",
+          "state": "current",
+          "proof": "https://www.firecrawl.dev/agent-onboarding/SKILL.md"
+        },
+        {
+          "repo": "firecrawl/firecrawl-workflows",
+          "state": "current",
+          "proof": "https://www.firecrawl.dev/blog/best-mcp-servers-claude-code-codex"
+        },
+        {
+          "repo": "firecrawl/firecrawl-claude-plugin",
+          "state": "current",
+          "proof": "https://www.firecrawl.dev/agent-onboarding/SKILL.md"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Sentry",
+      "websites": [
+        "sentry.io"
+      ],
+      "repos": [
+        {
+          "repo": "getsentry/sentry-for-ai",
+          "state": "current",
+          "proof": "https://docs.sentry.io/ai/agent-plugin/"
+        },
+        {
+          "repo": "getsentry/skills",
+          "state": "current",
+          "proof": "https://docs.sentry.io/ai/dotagents/"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "GitHub",
+      "websites": [
+        "github.com"
+      ],
+      "repos": [
+        {
+          "repo": "github/awesome-copilot",
+          "state": "current",
+          "proof": "https://awesome-copilot.github.com/agents"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Hugging Face",
+      "websites": [
+        "huggingface.co"
+      ],
+      "repos": [
+        {
+          "repo": "huggingface/skills",
+          "state": "current",
+          "proof": "https://huggingface.co/docs/hub/agents-cli"
+        },
+        {
+          "repo": "huggingface/transformers-to-mlx",
+          "state": "current",
+          "proof": "https://huggingface.co/blog/transformers-to-mlx"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Klaviyo",
+      "websites": [
+        "klaviyo.com"
+      ],
+      "repos": [
+        {
+          "repo": "klaviyo/agent-skills",
+          "state": "current",
+          "proof": "https://developers.klaviyo.com/llms.txt"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Kotlin",
+      "websites": [
+        "kotlinlang.org"
+      ],
+      "repos": [
+        {
+          "repo": "kotlin/kotlin-agent-skills",
+          "state": "current",
+          "proof": "https://kotlinlang.org/docs/_llms/kotlin-ai-skills.txt"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Langfuse",
+      "websites": [
+        "langfuse.com"
+      ],
+      "repos": [
+        {
+          "repo": "langfuse/skills",
+          "state": "current",
+          "proof": "https://langfuse.com/"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "LaunchDarkly",
+      "websites": [
+        "launchdarkly.com"
+      ],
+      "repos": [
+        {
+          "repo": "launchdarkly/ai-tooling",
+          "state": "current",
+          "proof": "https://launchdarkly.com/docs/tutorials/agent-skills-quickstart"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Mapbox",
+      "websites": [
+        "mapbox.com"
+      ],
+      "repos": [
+        {
+          "repo": "mapbox/mapbox-agent-skills",
+          "state": "current",
+          "proof": "https://docs.mapbox.com/"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Medusa",
+      "websites": [
+        "medusajs.com"
+      ],
+      "repos": [
+        {
+          "repo": "medusajs/medusa-agent-skills",
+          "state": "current",
+          "proof": "https://docs.medusajs.com/cloud/ai-toolkit/agent-skills"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Pinecone",
+      "websites": [
+        "pinecone.io"
+      ],
+      "repos": [
+        {
+          "repo": "pinecone-io/skills",
+          "state": "current",
+          "proof": "https://www.pinecone.io/learn/skills-mcp-cli-plugins-oh-my/"
+        },
+        {
+          "repo": "pinecone-io/pinecone-claude-code-plugin",
+          "state": "current",
+          "proof": "https://www.pinecone.io/blog/pinecone-plugin-for-claude-code/"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "PlanetScale",
+      "websites": [
+        "planetscale.com"
+      ],
+      "repos": [
+        {
+          "repo": "planetscale/database-skills",
+          "state": "current",
+          "proof": "https://planetscale.com/docs/ai-tooling"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "PostHog",
+      "websites": [
+        "posthog.com"
+      ],
+      "repos": [
+        {
+          "repo": "posthog/skills",
+          "state": "current",
+          "proof": "https://posthog.com/handbook/engineering/ai/writing-skills"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Prisma",
+      "websites": [
+        "prisma.io"
+      ],
+      "repos": [
+        {
+          "repo": "prisma/skills",
+          "state": "current",
+          "proof": "https://www.prisma.io/docs/guides/upgrade-prisma-orm/postgresql"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Pulumi",
+      "websites": [
+        "pulumi.com"
+      ],
+      "repos": [
+        {
+          "repo": "pulumi/agent-skills",
+          "state": "current",
+          "proof": "https://www.pulumi.com/docs/ai/concepts/agent-skills/"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Redis",
+      "websites": [
+        "redis.io"
+      ],
+      "repos": [
+        {
+          "repo": "redis/agent-skills",
+          "state": "current",
+          "proof": "https://redis.io/blog/we-built-an-agent-skill-so-ai-writes-redis-code/"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Remotion",
+      "websites": [
+        "remotion.dev"
+      ],
+      "repos": [
+        {
+          "repo": "remotion-dev/skills",
+          "state": "current",
+          "proof": "https://www.remotion.dev/docs/agents/skills"
+        },
+        {
+          "repo": "remotion-dev/html-in-canvas",
+          "state": "current",
+          "proof": "https://www.remotion.dev/docs/html-in-canvas"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Runway",
+      "websites": [
+        "runwayml.com"
+      ],
+      "repos": [
+        {
+          "repo": "runwayml/skills",
+          "state": "current",
+          "proof": "https://docs.dev.runwayml.com/"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Sanity",
+      "websites": [
+        "sanity.io"
+      ],
+      "repos": [
+        {
+          "repo": "sanity-io/agent-toolkit",
+          "state": "current",
+          "proof": "https://www.sanity.io/docs/ai/mcp-server"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "SigNoz",
+      "websites": [
+        "signoz.io"
+      ],
+      "repos": [
+        {
+          "repo": "signoz/agent-skills",
+          "state": "current",
+          "proof": "https://signoz.io/docs/ai/agent-skills/"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Supabase",
+      "websites": [
+        "supabase.com"
+      ],
+      "repos": [
+        {
+          "repo": "supabase/agent-skills",
+          "state": "current",
+          "proof": "https://supabase.com/docs/guides/getting-started/ai-skills"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Temporal",
+      "websites": [
+        "temporal.io"
+      ],
+      "repos": [
+        {
+          "repo": "temporalio/skill-temporal-developer",
+          "state": "current",
+          "proof": "https://temporal.io/llms.txt"
+        },
+        {
+          "repo": "temporalio/skill-temporal-cloud",
+          "state": "current",
+          "proof": "https://temporal.io/llms.txt"
+        },
+        {
+          "repo": "temporalio/claude-temporal-plugin",
+          "state": "current",
+          "proof": "https://temporal.io/llms.txt"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Vapi",
+      "websites": [
+        "vapi.ai"
+      ],
+      "repos": [
+        {
+          "repo": "vapiai/skills",
+          "state": "current",
+          "proof": "https://docs.vapi.ai/agent-skills"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Webflow",
+      "websites": [
+        "webflow.com"
+      ],
+      "repos": [
+        {
+          "repo": "webflow/webflow-skills",
+          "state": "current",
+          "proof": "https://developers.webflow.com/mcp/reference/skills"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Angular",
+      "websites": [
+        "angular.dev"
+      ],
+      "repos": [
+        {
+          "repo": "angular/skills",
+          "state": "current",
+          "proof": "https://angular.dev/ai/agent-skills"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Courier",
+      "websites": [
+        "courier.com"
+      ],
+      "repos": [
+        {
+          "repo": "trycourier/courier-skills",
+          "state": "current",
+          "proof": "https://www.courier.com/docs/get-started/build-with-ai"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Neon",
+      "websites": [
+        "neon.com",
+        "neon.tech"
+      ],
+      "repos": [
+        {
+          "repo": "neondatabase/agent-skills",
+          "state": "current",
+          "proof": "https://neon.com/docs/ai/agent-skills"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Firebase",
+      "websites": [
+        "firebase.google.com"
+      ],
+      "repos": [
+        {
+          "repo": "firebase/agent-skills",
+          "state": "current",
+          "proof": "https://firebase.google.com/docs/ai-assistance/agent-skills.md.txt"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Resend",
+      "websites": [
+        "resend.com"
+      ],
+      "repos": [
+        {
+          "repo": "resend/resend-skills",
+          "state": "current",
+          "proof": "https://resend.com/docs/agent-email-inbox-skill"
+        },
+        {
+          "repo": "resend/email-best-practices",
+          "state": "current",
+          "proof": "https://resend.com/docs/ai-onboarding"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Stripe",
+      "websites": [
+        "stripe.com"
+      ],
+      "repos": [
+        {
+          "repo": "stripe/ai",
+          "state": "current",
+          "proof": "https://docs.stripe.com/agents/plugin"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Deepgram",
+      "websites": [
+        "deepgram.com"
+      ],
+      "repos": [
+        {
+          "repo": "deepgram/skills",
+          "state": "current",
+          "proof": "https://developers.deepgram.com/"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Tinybird",
+      "websites": [
+        "tinybird.co"
+      ],
+      "repos": [
+        {
+          "repo": "tinybirdco/tinybird-agent-skills",
+          "state": "current",
+          "proof": "https://www.tinybird.co/blog/tinybird-best-practices-for-ai-agents"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "Nutrient",
+      "websites": [
+        "nutrient.io"
+      ],
+      "repos": [
+        {
+          "repo": "pspdfkit-labs/nutrient-skills",
+          "state": "current",
+          "proof": "https://www.nutrient.io/api/mcp-server-pdf-automation-llm/"
+        }
+      ],
+      "index": null
+    },
+    {
+      "company": "HashiCorp",
+      "websites": [
+        "hashicorp.com"
+      ],
+      "repos": [
+        {
+          "repo": "hashicorp/agent-skills",
+          "state": "current",
+          "proof": "https://www.hashicorp.com/en/blog/introducing-hashicorp-agent-skills"
+        }
+      ],
+      "index": null,
+      "note": "hashicorp.com answers automated requests with 429, so the build cannot read the proof page. The entry stands on the other proof: the owner is a GitHub organization verified for hashicorp.com."
     }
   ]
 }

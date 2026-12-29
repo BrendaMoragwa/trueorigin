@@ -67,7 +67,7 @@ export function orgProof(repo: string, found: RepoOwner | null | undefined, webs
 }
 
 /** profile websites are typed by hand: with or without https://, with a path, in capitals */
-function hostOf(link: string | null | undefined): string | undefined {
+export function hostOf(link: string | null | undefined): string | undefined {
   if (!link) return undefined;
   try {
     const host = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(link) ? link : `https://${link}`).hostname.toLowerCase();

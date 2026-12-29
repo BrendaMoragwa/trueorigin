@@ -33,6 +33,8 @@ jobs:
           cache: npm
       # dev dependencies only (typescript, @types/node), and none of their install scripts
       - run: npm ci --ignore-scripts
+      # the plugin folder is build output, so it's built here for test/plugin.test.ts to check
+      - run: npm run build:plugin
       - run: npm test
       - run: npm run build
       - name: smoke test the cli

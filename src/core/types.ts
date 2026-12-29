@@ -19,6 +19,8 @@ export interface Subject {
   local?: boolean;
   /** skills only: `name` is a host we have no way to read skills from */
   elsewhere?: boolean;
+  /** skills only: the repo was asked about as a plugin marketplace (plugin:owner/repo), not for one skill in it */
+  plugins?: boolean;
 }
 
 /** github repo, lowercased */
@@ -63,6 +65,11 @@ export interface Decision {
   contents?: Contents;
   /** the summary in its parts, when it has them: what happened, why, and what the user can do about it */
   parts?: { what: string; why: string; next: string };
+  /**
+   * advice that leaves the verdict as it is: packages only, a version that is days old. the cli prints
+   * it. it is not in `summary`, which is what the hook hands the agent
+   */
+  caution?: string;
   /** a repo of several skills: one row each, worst first */
   skills?: SkillRow[];
 }
@@ -81,6 +88,8 @@ export interface SkillRow {
   /** a few words, e.g. "changed copy of Anthropic's skill" */
   why: string;
   canonical?: string;
+  /** the skill's files as one fingerprint. the same files give the same one, in a repo or on disk. none for a skill that wasn't read in full */
+  digest?: string;
 }
 
 /** public output. bump schemaVersion on breaking changes */
@@ -156,6 +165,13 @@ export interface PackageFacts {
   ageDays?: number;
   /** barely used, and the age lookup failed, so "brand new" couldn't be ruled out */
   ageUnchecked?: boolean;
+  /** when the checked version came out */
+  releasedAt?: string;
+  releaseAgeDays?: number;
+  /** no date for it: deps.dev knows the package and not yet this version, so it is minutes old. releaseAgeDays is 0 */
+  releaseUnindexed?: boolean;
+  /** the version is days old and has no signed build, where the settled versions before it did. lastSigned = the latest that did */
+  publishBreak?: { lastSigned: string };
   errors: string[];
 }
 
@@ -167,6 +183,8 @@ export interface RepoIdentity {
   /** denied = the registry lists a different repo for this name */
   status: 'confirmed' | 'denied' | 'unregistered';
   officialRepo?: RepoRef;
+  /** denied, but github couldn't be asked whether officialRepo is this repo under an earlier name */
+  unresolved?: boolean;
   /** the registry's current version, and when it came out (when the registry says) */
   version?: string;
   released?: string;
@@ -189,7 +207,8 @@ export interface RepoFacts {
   /** repo name contains another repo's address, e.g. https-github.com-berriai-litellm */
   embeds?: RepoRef;
   /** repo name matches, or is a typo/decoy of, a popular package that lives somewhere else */
-  lookalikeOf?: { registry: RegistryId; name: string; officialRepo: RepoRef; downloads?: Downloads; exact: boolean };
+  /** unresolved: github couldn't be asked whether officialRepo was renamed to this repo, so it's a doubt, not a finding */
+  lookalikeOf?: { registry: RegistryId; name: string; officialRepo: RepoRef; downloads?: Downloads; exact: boolean; unresolved?: boolean };
   similarRepo?: { repo: RepoRef; stars: number };
   /** a package points here, but its latest release is older than the repo: the name was likely re-registered */
   takeover?: { registry: RegistryId; name: string; released: string };
@@ -197,6 +216,8 @@ export interface RepoFacts {
   takeoverUnchecked?: boolean;
   /** a check that could have found a problem failed, so weak positive signals don't count */
   checksIncomplete?: boolean;
+  /** api.github.com was out of quota, so only deps.dev and the raw files were asked. found = codeload confirmed the repo is there */
+  apiUnavailable?: { found: boolean };
   errors: string[];
 }
 
@@ -259,19 +280,34 @@ export interface SourceProof {
   org?: string;
   /** a maintainer vouched for it by hand */
   approved?: true;
+  /** a public plugin directory (owner/repo) lists the repo as this publisher's. one-way, like `site` */
+  directory?: string;
 }
 
-/** how a skill relates to the official skills we know */
+/**
+ * where a source on the index came from (docs/adr/0005). company: on the list, checked two ways.
+ * directory: a plugin directory points at it. community: found by its GitHub topics, nobody vouches
+ */
+export type SourceKind = 'company' | 'directory' | 'community';
+
+/** what is known about a community repo: a number anyone can inflate, and a date nobody can */
+export interface Community {
+  stars: number;
+  /** yyyy-mm-dd the repo was created */
+  since: string;
+}
+
+/** how a skill relates to the skills we know */
 export type SkillOrigin =
-  /** fetched straight from a company's own repo on the list */
-  | { match: 'source'; company: string; repo: string; proof: SourceProof; retired: boolean; newer: string[]; version?: SkillVersionState; date?: string }
-  /** every file matches a version a company published */
-  | { match: 'exact'; company: string; repo: string; path: string; proof: SourceProof; version: SkillVersionState; date: string; newer: string[] }
+  /** fetched straight from a repo on the index */
+  | { match: 'source'; kind: SourceKind; company: string; repo: string; proof: SourceProof; retired: boolean; newer: string[]; version?: SkillVersionState; date?: string; community?: Community }
+  /** every file matches a version that repo published */
+  | { match: 'exact'; kind: SourceKind; company: string; repo: string; path: string; proof: SourceProof; version: SkillVersionState; date: string; newer: string[]; community?: Community }
   /** matches a fingerprint the company publishes on its own website */
   | { match: 'site'; company: string; host: string }
-  /** close to an official skill, but not the same */
-  | { match: 'changed'; company: string; repo: string; path: string; date: string; changed: string[]; added: string[]; missing: string[] }
-  /** says it's from a company on the list, and matches nothing that company published */
+  /** close to a known skill, but not the same */
+  | { match: 'changed'; kind: SourceKind; company: string; repo: string; path: string; date: string; changed: string[]; added: string[]; missing: string[]; community?: Community }
+  /** says it's from a company on the list, and matches nothing that company published. companies only: a login isn't a claim */
   | { match: 'claims'; company: string; repo?: string }
   /** in a company's repo, but inside a plugin whose manifest names someone else as the author */
   | { match: 'vendored'; company: string; repo: string; by: string }
@@ -301,6 +337,8 @@ export interface SkillReport {
   findings: SkillFinding[];
   bundled: string[];
   origin: SkillOrigin;
+  /** fingerprint of the files (see seal in skills/fingerprint.ts). none when it wasn't read in full */
+  digest?: string;
   /** why it wasn't read in full. nothing was looked for in the part that was */
   unread?: string;
 }
@@ -320,7 +358,18 @@ export interface SkillFacts {
   skills: SkillReport[];
   /** the source is there, but none of it could be read: it's on a host we can't read, or too big to download */
   unreadable?: { why: 'host'; host: string } | { why: 'size' };
+  /** asked about as a plugin marketplace. `source`: what the index knows the repo as, when it lists it. `unchecked`: the index couldn't be loaded */
+  marketplace?: { source?: IndexedSource; unchecked?: boolean };
   errors: string[];
+}
+
+/** a repo the index lists, and how it earned its place */
+export interface IndexedSource {
+  kind: SourceKind;
+  company: string;
+  repo: string;
+  proof: SourceProof;
+  community?: Community;
 }
 
 export type Facts = PackageFacts | RepoFacts | SiteFacts | SkillFacts;
@@ -334,6 +383,8 @@ export interface HttpClient {
   get(url: string): Promise<HttpResult>;
   /** raw bytes as they arrive, never cached (tarballs). optional: only the skill check needs it */
   getStream?(url: string, maxBytes: number): Promise<{ status: number; body: AsyncIterable<Uint8Array> | Iterable<Uint8Array> }>;
+  /** the status of a GET with the body dropped unread, for "is it there" questions about big files. optional */
+  status?(url: string): Promise<number>;
 }
 
 export interface SourceAdapter<F extends Facts = Facts> {

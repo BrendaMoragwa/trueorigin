@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { commandTargets, installTargets, pinSkillInstall, pipSpecToInput, splitCommands } from '../src/integrations/commands.js';
+import { commandTargets, installTargets, mcpServerInputs, pinSkillInstall, pipSpecToInput, splitCommands } from '../src/integrations/commands.js';
 
 const inputs = (cmd: string) => installTargets(cmd).inputs;
 
@@ -149,6 +149,49 @@ describe('installTargets: everyday forms that used to slip through', () => {
   it('applies to the install wrapper too, which shares the parser', () => {
     assert.deepEqual(commandTargets(['npm', '-g', 'install', 'axois']).inputs, ['axois']);
     assert.deepEqual(commandTargets(['git', '-C', 'dir', 'clone', 'https://github.com/a/b']).inputs, ['https://github.com/a/b']);
+  });
+});
+
+describe('claude mcp add and plugin marketplaces', () => {
+  it('stdio servers: the package the command runs', () => {
+    assert.deepEqual(inputs('claude mcp add github -s user -e GITHUB_TOKEN=x -- npx -y @modelcontextprotocol/server-github'), ['@modelcontextprotocol/server-github']);
+    assert.deepEqual(inputs('claude mcp add fetch uvx mcp-server-fetch'), ['pypi:mcp-server-fetch']);
+    assert.deepEqual(inputs('claude mcp add --transport stdio local -- node ./server.js'), []);
+    assert.deepEqual(inputs('claude mcp add -t stdio pg -- docker run -i mcp/postgres'), []);
+  });
+
+  it('http and sse servers: the site, not the whole path', () => {
+    assert.deepEqual(inputs('claude mcp add --transport http notion https://mcp.notion.com/mcp'), ['https://mcp.notion.com']);
+    assert.deepEqual(inputs('claude mcp add -t sse -H "Authorization: Bearer x" linear https://mcp.linear.app/sse'), ['https://mcp.linear.app']);
+    assert.deepEqual(inputs('claude mcp add --transport=http dev http://localhost:3000/mcp'), ['http://localhost:3000']);
+  });
+
+  it('add-json reads the server out of the json', () => {
+    assert.deepEqual(inputs(`claude mcp add-json weather '{"type":"stdio","command":"npx","args":["-y","weather-mcp"]}'`), ['weather-mcp']);
+    assert.deepEqual(inputs(`claude mcp add-json api '{"type":"http","url":"https://api.example.com/mcp"}'`), ['https://api.example.com']);
+    assert.deepEqual(inputs(`claude mcp add-json broken '{not json'`), []);
+  });
+
+  it('plugin marketplaces by owner/repo or github url, and nothing for local paths', () => {
+    assert.deepEqual(inputs('claude plugin marketplace add anthropics/claude-code'), ['plugin:anthropics/claude-code']);
+    assert.deepEqual(inputs('claude plugin marketplace add owner/market@v2'), ['plugin:owner/market@v2']);
+    assert.deepEqual(inputs('claude plugin marketplace add owner/market#dev --scope user'), ['plugin:owner/market@dev']);
+    assert.deepEqual(inputs('claude plugin marketplace add https://github.com/owner/market.git'), ['plugin:https://github.com/owner/market.git']);
+    assert.deepEqual(inputs('claude plugin marketplace add ./my-market'), []);
+    assert.deepEqual(inputs('claude plugin marketplace add https://gitlab.com/owner/market.git'), []);
+    // installing straight from a marketplace names it too
+    assert.deepEqual(inputs('claude plugin install formatter --marketplace owner/market'), ['plugin:owner/market']);
+    assert.deepEqual(inputs('claude plugin install formatter --marketplace=owner/market'), ['plugin:owner/market']);
+    // by name alone, the marketplace was added (and checked) earlier
+    assert.deepEqual(inputs('claude plugin install formatter@market'), []);
+    assert.deepEqual(inputs('claude mcp list && claude mcp remove github'), []);
+  });
+
+  it('mcpServerInputs covers the url spellings the config files use', () => {
+    assert.deepEqual(mcpServerInputs({ command: 'npx', args: ['-y', '@scope/srv'] }), ['@scope/srv']);
+    assert.deepEqual(mcpServerInputs({ serverUrl: 'https://x.example.com/a/b' }), ['https://x.example.com']);
+    assert.deepEqual(mcpServerInputs({ url: 'ws://x.example.com' }), []);
+    assert.deepEqual(mcpServerInputs({ command: 'npx', args: [1, true] }), []);
   });
 });
 

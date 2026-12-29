@@ -44,6 +44,7 @@ Rules that go with it:
 6. An entry whose website looks like one listed earlier for another company (same name under another ending, a look-alike letter, one typo, a decoy word around the name) is held back until a maintainer approves it.
 7. `approved_by` stays, as the override for a real exception: a company that never verified its GitHub organization, or a name clash that turns out to be fine.
 8. The GitHub lookups happen in the nightly build, which has its own token. Nothing changes for the person running a check: still no GitHub API calls.
+9. A proof page can't be on github.com itself, even for a company whose website that is: anyone can write a page there. It can't have a query string either, because a page that prints its own address back would name any repo.
 
 ## What this changes
 

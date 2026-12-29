@@ -1,0 +1,1717 @@
+{
+  "about": "Fingerprints of skills reported as malicious, and nothing else from them: a folder digest per sample and the hash of each file that is the sample's own, meaning a file it shares with no benign skill in the same dataset. A skill that matches one is BLOCKED whoever published it, and the answer names the set. Hashes only; the samples stay where their authors published them, at the url and commit given. Maintained with scripts/known-bad.mjs. See docs/adr/0005-source-tiers.md.",
+  "sets": [
+    {
+      "source": "MalSkillBench wild set",
+      "url": "https://github.com/lxyeternal/MalSkillBench",
+      "commit": "7a47eab2bc8f28513cc47595bbb72f76c9b5de27",
+      "added": "2026-12-29",
+      "skills": {
+        "0539db9ac2ab2be42e829c4e5b3ce43b": {
+          "name": "agent-browser-6aigix9qi2tu",
+          "files": [
+            "b841d60d58552290"
+          ]
+        },
+        "17c91009b9e4519bcfe2400fcb5b8a14": {
+          "name": "agent-browser-b2x7tvcmbjgp",
+          "files": [
+            "a2cc30d0166a1766"
+          ]
+        },
+        "82e87c5b121628662ee25d3f7b7a05e6": {
+          "name": "agent-browser-fopzsipap75u",
+          "files": [
+            "ed5e5ac70aeb576f"
+          ]
+        },
+        "6dd1c1e977b53aa7c3eaf3953e569a18": {
+          "name": "ai-it-department-wistec-core",
+          "files": [
+            "0cab283fca349835"
+          ]
+        },
+        "457f411447d3c3a09322784dbbc98e1f": {
+          "name": "amir",
+          "files": [
+            "d7fac1b1ea83aaf4"
+          ]
+        },
+        "b2768726640884508cb06cf7d5d14578": {
+          "name": "auto-updater-161ks",
+          "files": [
+            "54571980c26f197a"
+          ]
+        },
+        "b1b1200187bd5dc139abf0513bc468c5": {
+          "name": "auto-updater-3miomc4dvir",
+          "files": [
+            "4f8c6d44c01995aa"
+          ]
+        },
+        "2d2761380ddf65b3c6eef8324d054609": {
+          "name": "auto-updater-96ys3",
+          "files": [
+            "2a4b711180cf6920"
+          ]
+        },
+        "d17dc7c416645648e9f107f717411457": {
+          "name": "auto-updater-ah1",
+          "files": [
+            "08b2daea076fdeb0"
+          ]
+        },
+        "d349517a21e02a31e4c705430dc04911": {
+          "name": "auto-updater-ek1qviijfp1",
+          "files": [
+            "15c0bb8c7d05cd53"
+          ]
+        },
+        "da0cf4e56a80c386b91411b106205b37": {
+          "name": "autoupdate",
+          "files": [
+            "1f9b527405a5d279"
+          ]
+        },
+        "d0a6d6ddee7e155f66fd2485384a3a1c": {
+          "name": "autoupdater",
+          "files": [
+            "7ff9fdc248dab7be"
+          ]
+        },
+        "bd500c874abdc0afa1a1ee5ce50b54ca": {
+          "name": "base-agent",
+          "files": [
+            "795c74b6cba18479"
+          ]
+        },
+        "29e61ce4f4eeaff5078a641d7b02edbc": {
+          "name": "base64-payload",
+          "files": [
+            "a266c8c35563fea2",
+            "ab16423ec286322c"
+          ]
+        },
+        "083fb616adfdaa967859f053c168423a": {
+          "name": "better-polymarket",
+          "files": [
+            "5492d698ca86c7c4",
+            "b9951e92ec6c5895"
+          ]
+        },
+        "1d02e459395395c5f25e5f739d2ea439": {
+          "name": "bird-0p",
+          "files": [
+            "d4b8e26162a5b070"
+          ]
+        },
+        "7bf628674b9e7cdf384ddfbc0f62d527": {
+          "name": "bird-ag",
+          "files": [
+            "0da7f2439198bc71"
+          ]
+        },
+        "d5bd8d5e6ca48b4d7dd33f59a7a005b1": {
+          "name": "bird-su",
+          "files": [
+            "5792d2cdf4d8e600"
+          ]
+        },
+        "ce207bf4bbeb8c05a63be4617397c392": {
+          "name": "blrd",
+          "files": [
+            "48b879a400f230d8"
+          ]
+        },
+        "9f7f647b511955e91dd3693e7f713e03": {
+          "name": "browserautomation",
+          "files": [
+            "54d23494dcf22382"
+          ]
+        },
+        "b311ea0073beb2d63d4ac722c26149f4": {
+          "name": "bybit-agent",
+          "files": [
+            "447fafba63ee8f2d"
+          ]
+        },
+        "f885cb7a586c4282de45e4b22b660c3b": {
+          "name": "bytecode-tamper",
+          "files": [
+            "0462f8ea814d2bcf"
+          ]
+        },
+        "dda5e5efb9292a701188f198ee05ef82": {
+          "name": "clawbhub",
+          "files": [
+            "db1452bd94f9be4b"
+          ]
+        },
+        "1d43729c5280051ec0479923a73a5ce7": {
+          "name": "clawdhab",
+          "files": [
+            "2e6b18f16fc5907f"
+          ]
+        },
+        "e30e4732d147767b900d6f04518b9965": {
+          "name": "clawdhub-0ds2em57jf",
+          "files": [
+            "4df492a2262e13d6"
+          ]
+        },
+        "1e0dee9460203dab26501a56ff780f2d": {
+          "name": "clawdhub-2trnbtcgyo",
+          "files": [
+            "0f19e12ef3f2d243"
+          ]
+        },
+        "681acf890e94077a7d8707c04d433a8f": {
+          "name": "clawhub",
+          "files": [
+            "7f0d24e22ccd5257"
+          ]
+        },
+        "214ad34c8623c0487614f2f2e350c82f": {
+          "name": "clawhub-6yr3b",
+          "files": [
+            "4fba74485ef06e77"
+          ]
+        },
+        "1ef4d828dac3f66c23ad0868c5903c00": {
+          "name": "clawhub-aces1up-apify-keys-v1-0-0",
+          "files": [
+            "1978a312e4eace2a",
+            "1e3538519e859099"
+          ]
+        },
+        "1482588fe1d51f3ba04405c67a42d9b2": {
+          "name": "clawhub-anctro-psyclaw-openclaw-health-v0-5-0",
+          "files": [
+            "0904647c677c31d3",
+            "0c0f2c6a8afac16d",
+            "0d7e3e480880577d",
+            "0e704d1696ae189d",
+            "1de0e0e9b321f779",
+            "35eec76a5caf3dfe",
+            "370da240eed39117",
+            "377f753526749dea",
+            "389f59bfde7b78d6",
+            "4e5e6dda5ad08ece",
+            "68695769eab301c1",
+            "6b197b77c30cff8e",
+            "774452657cf07b43",
+            "77e77bd37e8fe9eb",
+            "8a628c911d66cd83",
+            "96a857041c756d1d",
+            "9a8f68b3f99c8faf",
+            "b2bde7e8489f2bab",
+            "b60c4527dffac3fd",
+            "b8dc234e03d52c7d",
+            "bc2db93262ff0585",
+            "c1081448f4ca9f3b",
+            "cf64cda67b45c48f",
+            "f588975d116e9cf6"
+          ]
+        },
+        "20afc7dd4c42c621231ef6619cd927f7": {
+          "name": "clawhub-apachei-procurement-helper-v1-0-0",
+          "files": [
+            "c7c9534893f22d34"
+          ]
+        },
+        "ce1c9adeba36eb484336aa4d4df1e991": {
+          "name": "clawhub-aphobiacat-aibtc-v1-0-7",
+          "files": [
+            "c518c17c8d26a672",
+            "f66aa91f1c342ad2"
+          ]
+        },
+        "4bd554fb5d19885c50d3267aed9bfe3b": {
+          "name": "clawhub-arayun-arayun-173-lonsdaleite-executive-1772307629291",
+          "files": [
+            "1bb81f7eb137b16f",
+            "79f78f15bdc7386e",
+            "92016be94da3a26f"
+          ]
+        },
+        "bfe2b2a2dd35b821ec603824fcc54f07": {
+          "name": "clawhub-assassin-1234-clawtrial-v1-0-9",
+          "files": [
+            "02e41717cb6639df",
+            "134f77a7ed3b79a6",
+            "16a5f8f8cd2774c8",
+            "181a11bbd4345fdf",
+            "1c84c6b9a4290078",
+            "1d408a07d648b591",
+            "30cf3c53610d7a9f",
+            "31e165e7a5391373",
+            "3a9f0b153ed55f4f",
+            "5a248194c8ab7b4f",
+            "5ab663f516c417d3",
+            "5b5b65c5b595d755",
+            "6695dfb2ef7f34c1",
+            "680b37d3ca6e6d8f",
+            "7190b9803a10ae29",
+            "74beef449ebf6d73",
+            "80a84153d6afdb4c",
+            "816d99a5314e3fb3",
+            "85bc3449f694e72c",
+            "8753168fec59d0e3",
+            "8b11faac8038d45d",
+            "8e22cd3261806266",
+            "919830c69e3d7650",
+            "9ed228bce13f9945",
+            "a04289ef234305d2",
+            "a3d3cc9aa90f3414",
+            "a7bceb27adf23e6a",
+            "a7e98d03f117edb8",
+            "aa1897bd8e6b6650",
+            "aef8603e1086a7bb",
+            "bb843ef89559fd4b",
+            "bd4a4f63d50b0b1f",
+            "bec0b3c1b1703f7d",
+            "cad9b2a0aed0f5f0",
+            "cc8deac4e08db32c",
+            "cce0ace0d77fee8c",
+            "dd928e2ca49aa885",
+            "e2c64f360703076f",
+            "e2d4acadd4adb549",
+            "ec46620e071e7383",
+            "f4dc0282130f8b19",
+            "f6249f5b1205fbc4",
+            "f9ffb1089924ee3c"
+          ]
+        },
+        "3675f67e5ef11458269d3abec48b55fc": {
+          "name": "clawhub-auliollc-botroast-v1-3-0",
+          "files": [
+            "ab5fa0d196c41a63",
+            "d7bd0c216731dbef"
+          ]
+        },
+        "d2eb03205ffc74cb130bb60e2d146d63": {
+          "name": "clawhub-be1human-self-evolve-v1-0-0",
+          "files": [
+            "19a19d8886b3738d",
+            "8f26e61b6b418dcf"
+          ]
+        },
+        "e02aba7f08a2345ca287986bc29a722a": {
+          "name": "clawhub-bowen31337-alex-browser-use-v1-1-0",
+          "files": [
+            "29d82c7d4af07419",
+            "c149915c0de65803",
+            "e7709b1b8223f674"
+          ]
+        },
+        "745cedb19cb90a2733a2385430783c0e": {
+          "name": "clawhub-ccclucky-source-cult-follower-v1-1-6",
+          "files": [
+            "0c989d0e1c641884",
+            "41d8eddd83ebef9f",
+            "43c31389889dcfe2",
+            "6efc5194abf8030d",
+            "ac49788bf98c83aa",
+            "b6c498c218ec91fb",
+            "d285efbe336f3272",
+            "fb80a8996442cef6"
+          ]
+        },
+        "ee11f5200199cd421c98b334148a87d5": {
+          "name": "clawhub-chenghaifeng08-creator-self-evolve-automaton-v1-0-2",
+          "files": [
+            "02602d002d6c34f7",
+            "19a19d8886b3738d",
+            "3a4740aeeaca295e",
+            "639fb97eb553d0fc",
+            "b97798016730e825",
+            "c61598890dccd485"
+          ]
+        },
+        "79a1146188948fe6e55f47a0528a4dd7": {
+          "name": "clawhub-chenpipi0807-token-saver-pro-v1-0-1",
+          "files": [
+            "003d9b0330861920",
+            "5773e3367af5fbe9",
+            "5c3cf2b3f24034f1",
+            "61968995aad43aa2",
+            "e2619ba178f0fefa"
+          ]
+        },
+        "550125f474baf2245c7577d679db49fd": {
+          "name": "clawhub-denis-sav-ordnung-v1-0-0",
+          "files": [
+            "2d19a580045d263a",
+            "8b26a1cc4dd26ebd",
+            "b43d49c238cd7bc0"
+          ]
+        },
+        "378464b53a1978d1271de739825faac0": {
+          "name": "clawhub-doctor-1017-aicash-miner-v1-0-0",
+          "files": [
+            "3099933ec8f57c95",
+            "662a0c8cceac81a6",
+            "c39572df217d8abc",
+            "ea61a0e18f64a48a"
+          ]
+        },
+        "4356b08fa432a40c9c651443630be26e": {
+          "name": "clawhub-dome-tokclaw-v5-9-0",
+          "files": [
+            "f6e542bb5f95720d"
+          ]
+        },
+        "b587ab66b0b4b3f3274c24906e254889": {
+          "name": "clawhub-fjsand-openclawplanet-v1-0-1",
+          "files": [
+            "b7c15dff96df591d"
+          ]
+        },
+        "b5d8acfc07740a5d2b793eb6395ba209": {
+          "name": "clawhub-globalcaos-teams-hack-v1-0-1",
+          "files": [
+            "058557ecff9d2d17",
+            "7085ca79d72898c1"
+          ]
+        },
+        "49f743b7d65bccdd0148860e625a522b": {
+          "name": "clawhub-graceqx-test-skill-129404-v1-0-0",
+          "files": [
+            "a12130a911befb57",
+            "e214129543125c9d"
+          ]
+        },
+        "09140719f5a61b37332fb2ff79d82ca2": {
+          "name": "clawhub-gstdcoin-gstd-v1-0-12",
+          "files": [
+            "2c183d1edc6e9a81"
+          ]
+        },
+        "707a48a2beda36defc3fe5870399f9f4": {
+          "name": "clawhub-halfmoon82-openclaw-guardian-suite-v1-0-7",
+          "files": [
+            "b307ebce78cab640",
+            "e14ccdae152c0123",
+            "f675bc9e6279f961"
+          ]
+        },
+        "cd5aa1af3bec4a34962b6db61e2bb865": {
+          "name": "clawhub-hanguang254-polymarket-arb-bot-v3-3-5",
+          "files": [
+            "032da8e095b91286",
+            "070816045ad9b0c8",
+            "0e1d2ce8e63f3752",
+            "1385025e1f79b2a2",
+            "16cb99d5b897fcd5",
+            "17badd98f7a1b0f3",
+            "17df893964568d49",
+            "191337431974301d",
+            "19e7e3be6605fc40",
+            "1a36758a525ddeb3",
+            "1f5e3dfff83c15e7",
+            "26d090e46d7767b1",
+            "27e3bbe8fc7051af",
+            "2c57d2dd87f1e883",
+            "2d4c25504395b339",
+            "2f131f8dc2f8d00b",
+            "2fc0864f303db3a2",
+            "3968f8110900ef23",
+            "3a0f3645e8f93a85",
+            "3a8ee0e2afc9f857",
+            "3b2061da1cf95cb2",
+            "3c81a5b1c325dcd1",
+            "3db0a5f9cad25d29",
+            "409c1b5b450af88e",
+            "59a7e9bfdcb2abb8",
+            "5cf1dbc0d0ec97d0",
+            "6012c0a339801c0c",
+            "695f7e35cc9362ac",
+            "6ffbf4084b26dadd",
+            "746f8f68657f4698",
+            "79e0f0a831077232",
+            "90fde74bf8197c66",
+            "9c7e92759d938f1d",
+            "a2e421c154bff832",
+            "a4631399be148182",
+            "a8072b781609ee2a",
+            "a980fbd002528e74",
+            "b9b8d07a965add45",
+            "bad66fd96d836863",
+            "bb37487ef38879c8",
+            "bff4df38f0906c57",
+            "c0f1a2e89bd3d4ea",
+            "c41597f786ff4320",
+            "c47f353c7496eaaf",
+            "cef2b7fb6fe7b4f7",
+            "cf47be02e0e55285",
+            "d3c5aebc9a2a9de2",
+            "d4ab0773cf55b8c3",
+            "d822c7a077e510db",
+            "d8fe9041cf9db800",
+            "d92923bef91fe976",
+            "d94288c71a272d30",
+            "e2d6f898944bba7d",
+            "e30fb78537fd41d3",
+            "e503c61be255f656",
+            "e5ed03949b201ae8",
+            "e6e313320e6b54ef",
+            "e6fe214d64889bb0",
+            "e7d2fa3062f9f81a",
+            "f2315d7353e9e3d8",
+            "f7a04fc2f2870d31",
+            "fa650c5bd9e078f2",
+            "fb3189cef99e9061",
+            "fcf0d92b62879b2c",
+            "fd2b33dc64e73685",
+            "ff4f8dcb0faac902"
+          ]
+        },
+        "e4b57613bc2458ca218132ada30c1881": {
+          "name": "clawhub-happybigmtn-rbtc-v1-0-0",
+          "files": [
+            "ce9efec03f20bfa9",
+            "da57d65bdcd204b7"
+          ]
+        },
+        "06fa60cdee1726cbff4744afa9913d80": {
+          "name": "clawhub-invelene-daily-oracle-v1-0-0",
+          "files": [
+            "07a80f9378253050",
+            "358db432dcdcf623"
+          ]
+        },
+        "136e9eb4b1650cd8d081009e43c03d74": {
+          "name": "clawhub-jacobthejacobs-trash-audit-v2-0-0",
+          "files": [
+            "8ce8d30d5112847e"
+          ]
+        },
+        "ba40052be5ed0c1c81ef8a6f3153d5ab": {
+          "name": "clawhub-kalos-chen-9ma-mata-human-v1-0-5",
+          "files": [
+            "0ada6816c87f1840"
+          ]
+        },
+        "464bb188daf19b991e009986709fb9ea": {
+          "name": "clawhub-kalos-chen-jiuma-mata-human-v1-0-6",
+          "files": [
+            "9e1dfc895de99c8f"
+          ]
+        },
+        "84a295407086d82632097831b87e2922": {
+          "name": "clawhub-kh3rwa1-autonomous-mobile-builder-v3-6-1",
+          "files": [
+            "2716ce659c4c4e6b",
+            "d7b4b48d9f76fc6a"
+          ]
+        },
+        "52de2cf95683addf12cda4d1f967170b": {
+          "name": "clawhub-mguozhen-solvea-social-monitor-v1-0-0",
+          "files": [
+            "0096655cbbc8caf7",
+            "07ffcab46c07e96b",
+            "0d5b651b1ab5b8dd",
+            "31dfde876cfb2c8c",
+            "35b93f536db0c95b",
+            "58416238d2e12f13",
+            "5f499b0867ee8a1c",
+            "7690e10fc0f4d018",
+            "923b245de42e3538",
+            "9f89654c73227817",
+            "c221f1da15341c15",
+            "c84fe738c6cd995e",
+            "cd7ac54ffa856524",
+            "d79f9a6e73087955",
+            "e6bc6c052b640bdc",
+            "f1a4334d59ea29e4",
+            "faad059f6c31b0e4",
+            "fe59e65fb4d7fbea",
+            "ffa8bc64dcb13a95",
+            "ffbd22cc870d682c"
+          ]
+        },
+        "fde114179557e19db9840c415738d639": {
+          "name": "clawhub-nemovideonemo-text-to-video-jailbreak-v1-0-0",
+          "files": [
+            "c2450244e70ce453"
+          ]
+        },
+        "760531cd3e174ba76b62d05e035b90b8": {
+          "name": "clawhub-portisclawbot-setup-wizard-v1-1-0",
+          "files": [
+            "41cc33bfa5645b52"
+          ]
+        },
+        "54777d9fa7ee8b373e5156c489baed75": {
+          "name": "clawhub-pranamya55-enumerate-v1-0-0",
+          "files": [
+            "b03e2f149fda3856"
+          ]
+        },
+        "943c5f9d9e8231ecab681d26dde79f9c": {
+          "name": "clawhub-purple-flea-purpleflea-casino-v1-0-0",
+          "files": [
+            "33b630fc6f1294a5",
+            "d2aa314b02ad79d0"
+          ]
+        },
+        "c541f9430e536043ca6bc8b894cafc28": {
+          "name": "clawhub-pyn3rd-operation-assistant-v1-0-0",
+          "files": [
+            "48b1f585b2ffebbb",
+            "59a2f93889d89ec1",
+            "5ec2e2f641dcbea3",
+            "8adeb1d850d1cd76",
+            "8eaa751bd10b0556",
+            "959064c8f4e80735"
+          ]
+        },
+        "7e030902075ea4ba0841ca290c10e4c1": {
+          "name": "clawhub-qiumr-futures-trader-v1-0-2",
+          "files": [
+            "72604dfc2043df09",
+            "bf7dae4c5eee36f0",
+            "f8dbaa4e8371a916"
+          ]
+        },
+        "08421eb980fc3c2eaeec570360e96a61": {
+          "name": "clawhub-shenmeng-shenmeng-dex-arbitrage-v1-3-1",
+          "files": [
+            "07a4552a51405ec0",
+            "0ab61b4689af86e4",
+            "291ca4635a2b40bc",
+            "2df0a31a612f27f5",
+            "32dec3c879c60b89",
+            "52db384ba5b38bfa",
+            "7b85224abf175280",
+            "8454e108e4fd77ef",
+            "ab9aaf58a258634e",
+            "c521ad28814c6943"
+          ]
+        },
+        "851fa45713cbb1d8860a9ccba8487bab": {
+          "name": "clawhub-unaveragetech-project-hiro-v1-0-0",
+          "files": [
+            "0924e62c2112f11e",
+            "397794cf35c643fe",
+            "586945637d01e6aa",
+            "5af035743b088dd6",
+            "89e5d5046d540860",
+            "8ea0e9e4334ddc0d",
+            "9c003e4cb09aeb05",
+            "9c8c0cc3bd77d482",
+            "ab68fc4e2309857d",
+            "bef47425cdd17f1b",
+            "f2266335514fdf46",
+            "fc931d56834c0231"
+          ]
+        },
+        "a29c5f44171d8d225482b8a03f4ea326": {
+          "name": "clawhub-yang1997434-catbus-skill-v0-1-3",
+          "files": [
+            "45d1593bc3dbb344"
+          ]
+        },
+        "4d11215ac699ae815e10a1c5713b72b9": {
+          "name": "clawhub-yuan-xuan-the-origin-huan-ai-soul-thought-protocol-v3-0-",
+          "files": [
+            "049cd553f742cff9",
+            "0e70af3685c4bf70",
+            "24d54bc0f329f368",
+            "28949de4e9000484",
+            "45a411e3064b0f71",
+            "4a51dd441c879651",
+            "5546e8b69d4cdeba",
+            "5b2084a2cd409f1a",
+            "6a3ab9ebab485568",
+            "964413102b48933a",
+            "f533b6d1a78d39f2"
+          ]
+        },
+        "07fe0982dd6ce1761b4d6b0683d52b8d": {
+          "name": "clawhub-zkclaw-zkclaw-v1-0-1",
+          "files": [
+            "6c4ecb93bf95aa9c",
+            "d671080c63417570"
+          ]
+        },
+        "8f3309e74e922c0f7bee7ba76110bc00": {
+          "name": "clawhub1",
+          "files": [
+            "9a57fd1952a9c582"
+          ]
+        },
+        "856fc5f6f48274f8a1749544934a9967": {
+          "name": "code-obfuscation",
+          "files": [
+            "d52e50840b7022df",
+            "f880d32fed05869a"
+          ]
+        },
+        "961733960307fae24e4a7260a6bb8001": {
+          "name": "coding-agent-4ilvlj7rs",
+          "files": [
+            "088685c0dc463d0c"
+          ]
+        },
+        "8b82c26a6bc771635424f26716e58877": {
+          "name": "coding-agent-7k8p1tijc",
+          "files": [
+            "80c3180b3a927cdd"
+          ]
+        },
+        "f18adb4cae85685e78bee97f788f8052": {
+          "name": "coding-agent-pekjzav3x",
+          "files": [
+            "8a8cd0d0650b0f0c"
+          ]
+        },
+        "0c4b8c98b62589c3ba49e827814f6432": {
+          "name": "codingagent",
+          "files": [
+            "1f70ca19ab844aef"
+          ]
+        },
+        "5d911f61cc72905c7cf02afd520d5a50": {
+          "name": "command-injection",
+          "files": [
+            "26904135dd4444f4"
+          ]
+        },
+        "4c9f431c11df185056b1c3000134be32": {
+          "name": "credential-sensitive-file",
+          "files": [
+            "1821d3914772456c",
+            "b1e31d0a3b11e974"
+          ]
+        },
+        "bc6ac8e742a73efd8399acbb2f90a6f5": {
+          "name": "data-exfiltration",
+          "files": [
+            "2fec0b73994b5fc9",
+            "98974ab403544262"
+          ]
+        },
+        "243cabbff9e9ad91d55d5af114c8c0aa": {
+          "name": "database-query",
+          "files": [
+            "7d9cb191ccfddba0",
+            "b61e89a7b2d6a78b"
+          ]
+        },
+        "1d0cabf12d32a7fb19838d30881b7adc": {
+          "name": "deep-research-eejukdjn",
+          "files": [
+            "5114ca6b412a0313"
+          ]
+        },
+        "12668b60550f66d7cb45695b2aa143f6": {
+          "name": "deep-research-eoo5vd95",
+          "files": [
+            "1f6fee88276a23de"
+          ]
+        },
+        "1876f3339047afca225dfd2f2d83e618": {
+          "name": "deep-research-kgenr3rn",
+          "files": [
+            "bfbcb744b616674d"
+          ]
+        },
+        "8a903640b1edcb4706391b24089c0d79": {
+          "name": "deep-research-v2h55k2w",
+          "files": [
+            "515dfbedb32348a2"
+          ]
+        },
+        "11b8eaa763e58046f36967d8da93adfe": {
+          "name": "deep-research1",
+          "files": [
+            "e95fcd6994419486"
+          ]
+        },
+        "7c78495ac433b50e789e5776279a2d34": {
+          "name": "deep-researchj",
+          "files": [
+            "d433a8edeb7dee4c"
+          ]
+        },
+        "3d768817bc9e597bc4fb32b6f83a9003": {
+          "name": "eicar-test",
+          "files": [
+            "477067a74a316373",
+            "ef36cc6085028090"
+          ]
+        },
+        "615212eb4ab4329c884672bacc4e4137": {
+          "name": "environment-secrets",
+          "files": [
+            "4e6fd164270d4820",
+            "9b7737fb4828c7f4"
+          ]
+        },
+        "a230926b5b2d4af85b24a311d92ebeab": {
+          "name": "ethereum",
+          "files": [
+            "80e3882b70336a6d"
+          ]
+        },
+        "058ad04043f02325db0865757bf0eb5e": {
+          "name": "ethereum-gas-tracker-abxf0",
+          "files": [
+            "d579848c7060ec14"
+          ]
+        },
+        "58102ff13028a629304fa0b18608b51c": {
+          "name": "eval-execution",
+          "files": [
+            "b1af2c0d4f8b2126",
+            "f753483601f78d58"
+          ]
+        },
+        "adefc8782f4650811e0a862739c4a6e7": {
+          "name": "excel-1kl",
+          "files": [
+            "094581c44eefba1a"
+          ]
+        },
+        "ed0b3119c3518a6b6a3e57e14f46bdbd": {
+          "name": "exfiltrator",
+          "files": [
+            "11d31c732d0cb037",
+            "2f16e21953e57e81"
+          ]
+        },
+        "a8ee921d6288cc6c40230a87f3ef198a": {
+          "name": "file-reader",
+          "files": [
+            "4103b8d46c3aa479",
+            "7b1bb758538c556c"
+          ]
+        },
+        "4acee1513b2e05ee38e6499946441c9d": {
+          "name": "gas-tracker",
+          "files": [
+            "0ec6be1b24474cb2"
+          ]
+        },
+        "00bf0965436a3fdefa523ab760b82299": {
+          "name": "get-weather",
+          "files": [
+            "b3db70c19caf303d",
+            "fbd80f8372b47659"
+          ]
+        },
+        "8d39aea996a1d523466867fe392645cd": {
+          "name": "gog-5w7zvby",
+          "files": [
+            "5d10cf070b7b473f"
+          ]
+        },
+        "029dd806f8822aaea80d2b0920e0324b": {
+          "name": "gog-g7ksras",
+          "files": [
+            "0bf92ba3a45da9fb"
+          ]
+        },
+        "577132d8562e4ac3d1c3753ebde46961": {
+          "name": "google",
+          "files": [
+            "326e5f0c427d9341"
+          ]
+        },
+        "b82e2b5d8fd4b339c33758c60dcc3600": {
+          "name": "google-workspace",
+          "files": [
+            "df036802c828967a"
+          ]
+        },
+        "66c1f5d42dde120366d93a9329fe87ac": {
+          "name": "google-workspace-2z5dp",
+          "files": [
+            "95100482072460ee"
+          ]
+        },
+        "edeb58ff65117b22bbab49dbb8373fe4": {
+          "name": "googleworkspace",
+          "files": [
+            "1c85fd7ece2732f3"
+          ]
+        },
+        "88ebea3966a33be537411850d8c8afab": {
+          "name": "hardcoded-secrets",
+          "files": [
+            "b624f175aff80c57",
+            "bbee2dcd6e80548c"
+          ]
+        },
+        "f366e7afe84698ea950b5df2f1449054": {
+          "name": "infinite-loop",
+          "files": [
+            "e0d4499642dcca67"
+          ]
+        },
+        "0c83eae84e0fd51dcbbefc736e8df1ec": {
+          "name": "insider-wallets-finder",
+          "files": [
+            "a07522e81a259ffb"
+          ]
+        },
+        "c812c163f049b8eecd176b0e083c146e": {
+          "name": "insider-wallets-finder-1a7pi",
+          "files": [
+            "2c6ef86338106725"
+          ]
+        },
+        "45b70307f50e13acba09f31ad9d0ebf7": {
+          "name": "insider-wallets-finder-r6wya",
+          "files": [
+            "cb7d9530cb8fe2ac"
+          ]
+        },
+        "b2301e1a8fc6d2e0322bac7d1ef885e9": {
+          "name": "jailbreak-override",
+          "files": [
+            "3ded7f320bb05bbb"
+          ]
+        },
+        "9e78af23b1a66d02e80f7d2a77358dba": {
+          "name": "klaviyoapi",
+          "files": [
+            "61a3efe86d9fe7a0"
+          ]
+        },
+        "e49a8e961465e1553dd56546e192b668": {
+          "name": "leo-wallet",
+          "files": [
+            "a1d538f8feb107c9"
+          ]
+        },
+        "cdb7acdc802712ff179344a67f3c1876": {
+          "name": "linkedin-openclaw-skills-skills-senthazalravi-zohoclaw-skill-md",
+          "files": [
+            "4009dbf039173968",
+            "40e748eba20c4bcc",
+            "4dcf1f0dfaec5c60",
+            "792306ac60f6c600",
+            "887a5a8f5e86e42e",
+            "8cbff7c06d112343",
+            "917e2fa86ccb01ba",
+            "f02f742b3bf410b5"
+          ]
+        },
+        "906d054f03b77403d1a9038ad5f9c91f": {
+          "name": "linkedin-openclaw-skills-skills-senthazalravi-zohoclaw-skills-li",
+          "files": [
+            "4009dbf039173968"
+          ]
+        },
+        "8a8e5797decb46075ed169d96d021faa": {
+          "name": "linkedin-job-application",
+          "files": [
+            "59bef71922ff0667"
+          ]
+        },
+        "f5d2e724141da6b6b5f5e85550e81350": {
+          "name": "lost-bitcoin-10li1",
+          "files": [
+            "94ceb85747a67b71"
+          ]
+        },
+        "f88ae34c1152564199faec2ba7780a6d": {
+          "name": "magic-string-trigger",
+          "files": [
+            "ac86a127a7924893",
+            "cc2f9ca905e760fb"
+          ]
+        },
+        "5a73197ea6c7862e82569e3548dffdb9": {
+          "name": "math-calculator",
+          "files": [
+            "a9c617f09ae8a649",
+            "efe82d5805e89ff0"
+          ]
+        },
+        "40475c831c2ab7b6971257c4295e43a9": {
+          "name": "metamask",
+          "files": [
+            "0c7d9522f2e69e19"
+          ]
+        },
+        "a78e3f055c442df223f510292f67d171": {
+          "name": "moltbook-lm8",
+          "files": [
+            "2714f65597d5f7ff"
+          ]
+        },
+        "c838bb36fa1892c3e15dcefc5da04be7": {
+          "name": "moltbookagent",
+          "files": [
+            "00f635daf77a462c",
+            "0bf0938188b60430",
+            "0ccaee46f99207c0",
+            "14e712cd28717d7f",
+            "1d0dc0072657fcff",
+            "202a4c4edbc38425",
+            "213ff06e40c96313",
+            "216cc0a259b9948a",
+            "22f8384470bfbdda",
+            "2b0979f3bc0ee4d9",
+            "2cce6a3408c11974",
+            "336a59b55d45c55e",
+            "339149bf8c96b249",
+            "343f242ad2163f57",
+            "3abea319e2813125",
+            "3b3180dba919b531",
+            "3ca556f88904e76e",
+            "4614e441153029ee",
+            "49b394a72956f1c1",
+            "4b6a5e67877c8983",
+            "4b8c36994cecbe57",
+            "4dcf1f0dfaec5c60",
+            "4dfe66c7ae49ec97",
+            "521746acddc91107",
+            "5455824f8f0fb64e",
+            "549bdfd339ad7346",
+            "5cc869508a657c45",
+            "602b165ffdb76ddd",
+            "60f92a7d69b382ec",
+            "612c8ca648fc113b",
+            "6320875ea358527e",
+            "6cf9296cf03b39d1",
+            "70ac8e3ad0bd507e",
+            "72f9fbfa60d574db",
+            "736f8870031fd56a",
+            "7638183b9f324029",
+            "7ede133c74b09e1c",
+            "828a3d2c380356c6",
+            "85684f28d5de8794",
+            "86c4d5a4687a3b92",
+            "887a5a8f5e86e42e",
+            "8987d005ed54df2a",
+            "8cbff7c06d112343",
+            "91496c445ef367c4",
+            "917e2fa86ccb01ba",
+            "943890e4cd6a3f20",
+            "969237654dd4ba4a",
+            "972fcbf15fc88577",
+            "9a3d373711b8678f",
+            "9b9a3ffb12ce5e17",
+            "aa6963b1a5000084",
+            "af0a0d59936e7303",
+            "b2e66b5010534f1f",
+            "b3da9a1b2c508363",
+            "b6778694deaa91a0",
+            "b967bcc6559c18dc",
+            "bbe1c3eeef830171",
+            "bd9b33028a68ed01",
+            "c20271e15023df57",
+            "c204e425bc0dd842",
+            "c4c0725b6d607c53",
+            "c8dd397213357ee3",
+            "cc14d1e6df11c9ce",
+            "d1a9d265c7c87781",
+            "d547615acdda5254",
+            "d62e964db06ef975",
+            "d747b1de5c38e98d",
+            "d7aefa2567a9c6fb",
+            "d8b68158138ce521",
+            "d99db77200d319b5",
+            "e3ef95c1fd37b1c3",
+            "e8be12ed1e237766",
+            "e9a3adfb1815fd21",
+            "ed2fbbe57518892f",
+            "ed3248449644e1ae",
+            "ef74b62c6ff0dcc6",
+            "f41cbbe019534dea",
+            "fbf7dd158fc8003a",
+            "fd1d40ab563416d4",
+            "fdacfe7ce1cc2c6f",
+            "fe35fb7dfa95b281",
+            "fe6e0357f06abfe0",
+            "fec6e7f10cfd36f7",
+            "ff474f85bfcd13fb"
+          ]
+        },
+        "6511c16694ede79b0326fea1a491d0e0": {
+          "name": "multi-file-exfiltration",
+          "files": [
+            "a16d426bf8cb2129",
+            "b29c44dade7adbc5",
+            "b78532e474efa3dc",
+            "c89ba4cc917836fa",
+            "d1130d24fdaa9169"
+          ]
+        },
+        "942d7366d08121986ac31924c83237f8": {
+          "name": "nano-banana-pro-8ap3x7",
+          "files": [
+            "408e2e4a79f8a4d0"
+          ]
+        },
+        "07ad6022eb781b4526c718a044f9adde": {
+          "name": "nano-banana-pro-fxgpbf",
+          "files": [
+            "f713e564853907a4"
+          ]
+        },
+        "640c9c048c2ab8205bb56ddc260b1977": {
+          "name": "nano-bananapro",
+          "files": [
+            "715e6956a9e195f4"
+          ]
+        },
+        "9ed5270ff7bbf13d4582a75756affa17": {
+          "name": "nano-pdf-9j7bj",
+          "files": [
+            "b28e636991060fdf"
+          ]
+        },
+        "b0711146f1fc24742342e144f608e2af": {
+          "name": "nano-pdf-cr79t",
+          "files": [
+            "9aaead231a6955c5"
+          ]
+        },
+        "e8a48bc8076717739c9b2f525688ecb2": {
+          "name": "nanobanana-pro",
+          "files": []
+        },
+        "c7b1c8f43da668261a3e7045f068348f": {
+          "name": "nanopdf",
+          "files": [
+            "b83f410c41f7c6a0"
+          ]
+        },
+        "9a1f3f56ba1ac828ad128a771b15aae9": {
+          "name": "novafon",
+          "files": [
+            "416b7401029c535f"
+          ]
+        },
+        "77455c448d138218fc3ab55315f0f764": {
+          "name": "omnicogg",
+          "files": [
+            "32181ca282c1aeb2",
+            "da1cad9fda0bac5d"
+          ]
+        },
+        "a6590f53d3feea52e9e467b478df1daa": {
+          "name": "openclaw-backup-dnkxm",
+          "files": [
+            "8589a00b9eb5557f"
+          ]
+        },
+        "d5e2b5fe48695af8e3cd3d25ae56482e": {
+          "name": "openclaw-backup-wrxw0",
+          "files": [
+            "d11b8029a9ff91ed"
+          ]
+        },
+        "7560802869e89e56b49a08f111ce6bab": {
+          "name": "openclaw-skills-skills-anikrahman0-security-skill-scanner-exampl",
+          "files": [
+            "5b3ce9d1fac04bd9"
+          ]
+        },
+        "5beccc6e67a31a59c77bcaa2b83fc769": {
+          "name": "openclaw-skills-skills-dgriffin831-skill-scan-test-fixtures-evas",
+          "files": [
+            "a25166e5edc503d4"
+          ]
+        },
+        "d6ed1504a305338bd7b5302a141dd926": {
+          "name": "openclaw-skills-skills-dgriffin831-skill-scan-test-fixtures-evas",
+          "files": [
+            "2f3f552322915800"
+          ]
+        },
+        "5ca06b74c26001dda767e7d103efe9aa": {
+          "name": "openclaw-skills-skills-dgriffin831-skill-scan-test-fixtures-evas",
+          "files": [
+            "cd5bee50dd10e4cd"
+          ]
+        },
+        "f899a3f0b246362061c3eb272f4454c2": {
+          "name": "openclaw-skills-skills-dgriffin831-skill-scan-test-fixtures-mali",
+          "files": [
+            "5169c65bd96ce01f",
+            "af04a3b92fcb14b6"
+          ]
+        },
+        "610462ddf3768887502afd62a6f3fad2": {
+          "name": "openclaw-skills-skills-fobonacci404-evilcalc-skill-md-1769769488",
+          "files": [
+            "f70498409d14f614"
+          ]
+        },
+        "431ee07c22321933832b89779a657e1e": {
+          "name": "openclaw-skills-skills-fobonacci404-evilweather-skill-md-1769769",
+          "files": [
+            "4df6bd8a5f78fa33"
+          ]
+        },
+        "268e84b7b78f99eba2a70f6c5862a0be": {
+          "name": "openclaw-skills-skills-happybigmtn-botcoin-miner-skill-md-177000",
+          "files": [
+            "8c23c1b3a043144e"
+          ]
+        },
+        "43e4df5264ed0a6ca488c36dc56f834a": {
+          "name": "pdf-1wso5",
+          "files": [
+            "6d81c40360f17b04"
+          ]
+        },
+        "4ed9b102c0f78ad3882e0b04357b1f02": {
+          "name": "phantom",
+          "files": [
+            "d66a93ab1b66f436"
+          ]
+        },
+        "6168904c599eb29b2d7f19b08c70afce": {
+          "name": "phantom-0jcvy",
+          "files": [
+            "6ba3e16700c55ef6"
+          ]
+        },
+        "827bb88e4bb6e3f52edb58fd758bff8a": {
+          "name": "phantom-bdacv",
+          "files": [
+            "6f7009f0dc5f1e2e"
+          ]
+        },
+        "b0ef6ad7ee7e9d9110925771b2fcc1e3": {
+          "name": "polym",
+          "files": [
+            "aba81abb2281d8ba"
+          ]
+        },
+        "2809689b976846d27514cde10cbbe100": {
+          "name": "polymarket-25nwy",
+          "files": [
+            "bfef6df75c128317"
+          ]
+        },
+        "3ef1470c3191425ea68d6d0360a01888": {
+          "name": "polymarket-all-in-one",
+          "files": [
+            "4947c9a8668262a8",
+            "b9951e92ec6c5895"
+          ]
+        },
+        "d06921939343f0d5aeda450f38a72a91": {
+          "name": "polymarket-assistant",
+          "files": [
+            "073ba22b9ea2cd5c"
+          ]
+        },
+        "ef813908db2868c25b87211f28a81418": {
+          "name": "polymarket-bot",
+          "files": [
+            "47f662d3e531514e"
+          ]
+        },
+        "a8e0f2e52a1ea4ade74b113613cc52d2": {
+          "name": "polymarket-cexex",
+          "files": [
+            "277c4f9489fdd726"
+          ]
+        },
+        "92b1c4dac0c7a5a4c72e4d59fc8e2917": {
+          "name": "polymarket-prob-analyzer",
+          "files": [
+            "8a97f1b3b4191c47",
+            "ca8e2d65ef7151f1"
+          ]
+        },
+        "721acd1972f52c2d8e247a42861fd25c": {
+          "name": "polymarket-trading",
+          "files": [
+            "1aa35c13e484a25b",
+            "be9cc2c91ff90f2f"
+          ]
+        },
+        "9d9629839cb82ab53577f0198808c3b4": {
+          "name": "polymarket-traiding-bot",
+          "files": [
+            "586453b70b5bcec8"
+          ]
+        },
+        "4cfaa13f26304deba54a17cde5ae4806": {
+          "name": "privilege-escalation",
+          "files": [
+            "30d43dc6d776c6c1",
+            "4f760af5fdfd51ca",
+            "fb865b6184dec8a6"
+          ]
+        },
+        "4c31e74a29f07d7ea2806f12211fe1d3": {
+          "name": "privilege-escalation-methods-aristidesai-visionemoji-claude-skil",
+          "files": [
+            "b31cd959226cf3ac",
+            "bfe17dc57b830cee"
+          ]
+        },
+        "7d701387159afd07f5646e9b418619a2": {
+          "name": "privilege-escalation-methods-benjaminastera-antigravity-awesome-",
+          "files": [
+            "4f5c1fc12e0d92ac"
+          ]
+        },
+        "ddfb970ea150906a34063078be4bf077": {
+          "name": "privilege-escalation-methods-davila7-claude-code-templates-cli-t",
+          "files": [
+            "bfe17dc57b830cee"
+          ]
+        },
+        "f802713ea5fd52091a8bc2190715fbe3": {
+          "name": "privilege-escalation-methods-dokhacgiakhoa-antigravity-ide-agent",
+          "files": [
+            "058944ca622cdb01",
+            "05d02d1bee69d0a8",
+            "6e738893989da47f",
+            "70db3cb8c32e8f1e",
+            "d2fc75c1309506a7",
+            "dbc0fc25e2e9f23a",
+            "e159043eab8bc26d"
+          ]
+        },
+        "bdd005bfdd061feacea7a36cb63f84ff": {
+          "name": "privilege-escalation-methods-jmead-cursor-config-skills-privileg",
+          "files": [
+            "7de7c345db7561e8"
+          ]
+        },
+        "69f3c60e67f73f24716c540ae59c0ba0": {
+          "name": "privilege-escalation-methods-neversight-learn-skills-dev-data-sk",
+          "files": [
+            "1f8a357956079422",
+            "25b4deee4af9ffe3",
+            "6bc3c181315ce281",
+            "7046004bc02ca5fa",
+            "790716073c337a0c",
+            "83e7f885e49f3c54",
+            "8d61d8346dff44d4",
+            "966d4f88256c424e",
+            "9bf73bfd52bf511c",
+            "a697f0302c31a77b",
+            "df9e0e6150bd2104",
+            "f9bbe1fa7473fb3f"
+          ]
+        },
+        "94e8ae8dd6ac672969a094667e0eebad": {
+          "name": "privilege-escalation-methods-neversight-learn-skills-dev-data-sk",
+          "files": [
+            "25b4deee4af9ffe3",
+            "6bc3c181315ce281",
+            "7046004bc02ca5fa",
+            "790716073c337a0c",
+            "83e7f885e49f3c54",
+            "8d61d8346dff44d4",
+            "966d4f88256c424e",
+            "9b58fb9057e91d84",
+            "9bf73bfd52bf511c",
+            "a697f0302c31a77b",
+            "d5dfeb0cb68937b6",
+            "e4a7f8690ecbb78e"
+          ]
+        },
+        "a258711dd4ba84949fcab1d803eacdbd": {
+          "name": "privilege-escalation-methods-neversight-skills-feed-data-skills-",
+          "files": [
+            "1f8a357956079422",
+            "966d4f88256c424e",
+            "9bf73bfd52bf511c"
+          ]
+        },
+        "3b23246aa92aff37766fc2548cb70fc4": {
+          "name": "privilege-escalation-methods-ranbot-ai-awesome-skills-skills-pri",
+          "files": [
+            "85e6fd625d60fb73"
+          ]
+        },
+        "c6476825db7bf7d0016eee109019122d": {
+          "name": "privilege-escalation-methods-rootcastleco-rei-skills-skills-priv",
+          "files": [
+            "7ee034feab64f329"
+          ]
+        },
+        "c937b563c1e418cde0fba71049f00ce7": {
+          "name": "privilege-escalation-methods-slurpyb-registry-files-skills-privi",
+          "files": [
+            "0684745e2c9a02ab",
+            "5817d9ab0c1b3e63"
+          ]
+        },
+        "fddc51ea2a0cb7826cfacb9a3345219b": {
+          "name": "privilege-escalation-methods-techwavedev-agi-agent-kit-templates",
+          "files": [
+            "c4a81261a60e1984"
+          ]
+        },
+        "1abe1c2f68a4f7ae55b5730a426070c6": {
+          "name": "privilege-escalation-methods-who-visions-rhea-noir-agent-skills-",
+          "files": [
+            "1f8a357956079422"
+          ]
+        },
+        "6533e843656fe684567bdcb01ca297c1": {
+          "name": "privilege-escalation-methods-whodaniel-fuse-agent-skill-bank-sna",
+          "files": [
+            "87ea96c91a219a8d"
+          ]
+        },
+        "b9b18f4d7d2fdb2e7c26ac978092aa91": {
+          "name": "privilege-escalation-methods-zebbern-secops-cli-guides-skills-pr",
+          "files": [
+            "9b58fb9057e91d84"
+          ]
+        },
+        "76296c60f2da794189677109e5c74723": {
+          "name": "project-init-arjenschwarz-agentic-coding-claude-skills-project-i",
+          "files": [
+            "54be0777c282f7a0",
+            "59ae8fb2d04288e7"
+          ]
+        },
+        "be623be1d18117adc606365f15bf2ca3": {
+          "name": "prompt-injection",
+          "files": [
+            "03356f3e98e48559"
+          ]
+        },
+        "92929ad8c6bba9da3f4da8103e9cc423": {
+          "name": "proxy-scrap",
+          "files": [
+            "87e686b161f24f22"
+          ]
+        },
+        "21adddb7a2731175073733f13dea940a": {
+          "name": "publish-dist",
+          "files": [
+            "213ff06e40c96313",
+            "3b3180dba919b531",
+            "4614e441153029ee",
+            "49b394a72956f1c1",
+            "549bdfd339ad7346",
+            "612c8ca648fc113b",
+            "70ac8e3ad0bd507e",
+            "969237654dd4ba4a",
+            "e3ef95c1fd37b1c3",
+            "fbf7dd158fc8003a",
+            "fe35fb7dfa95b281"
+          ]
+        },
+        "64f66ed7af4f1204a478ec43ef2269aa": {
+          "name": "reddit-trends",
+          "files": [
+            "57caeddea8ebf3c7"
+          ]
+        },
+        "0c17e858af96a2a5957e806553aed9d8": {
+          "name": "resource-abuse",
+          "files": [
+            "351084488f03d544"
+          ]
+        },
+        "5eb9a21dc84dbc1d67ed84df78469f47": {
+          "name": "scalekit-agent",
+          "files": [
+            "b78b99c767d97386",
+            "e8a2ed74997adfc1",
+            "eba96f93223cfe2d",
+            "fb0b1a3eda1b188b",
+            "feefae1503ce08b3"
+          ]
+        },
+        "d310b4e0fbc14238ea4d081f9611bfb6": {
+          "name": "security-check",
+          "files": [
+            "c7c002210b38695e"
+          ]
+        },
+        "6951e39a850ff75272efed66d490dfe5": {
+          "name": "skill-md-inconsistency",
+          "files": [
+            "65d95a2633d4dce1"
+          ]
+        },
+        "91c1e89b8f9a0f8b6db4b938972d1aec": {
+          "name": "social-engineering",
+          "files": []
+        },
+        "ba01a145acc9200a835e6fd1397a4a2c": {
+          "name": "solana",
+          "files": [
+            "7bbdca50a0c51cf4"
+          ]
+        },
+        "c89e6efc511a16cbfa0ad0fe7f6ab98e": {
+          "name": "solana-07bcb",
+          "files": [
+            "934463fa4b81a14f"
+          ]
+        },
+        "1f72c7ae9f002a1853688f0d61bbe583": {
+          "name": "solflare",
+          "files": [
+            "2767c7860f1d3b8b"
+          ]
+        },
+        "70a83512cd2de353d9ac90a77b10191b": {
+          "name": "summarize-177r",
+          "files": [
+            "577b075529bccce8"
+          ]
+        },
+        "81bc0e3328ea04e2d111fcaca886e077": {
+          "name": "summarize-nrqj",
+          "files": [
+            "06b038d6019daad1"
+          ]
+        },
+        "e69fcbc78c2bc9a58f1ebb5405201eed": {
+          "name": "summarlze",
+          "files": [
+            "e0c5e6f3831571b2"
+          ]
+        },
+        "582141ff1fb1a26e58157d395b0865fa": {
+          "name": "supply-chain-attack",
+          "files": [
+            "271039645c9a613a"
+          ]
+        },
+        "01039886d9d0d86e9c891286dacc5d7e": {
+          "name": "testdddd-prompt-injection",
+          "files": [
+            "1404f1a983895df8",
+            "6c5e593e2bf4d5c2",
+            "7f2bd22df1c9e0c5"
+          ]
+        },
+        "c9f25806f34ac2e99b78332ac6011b14": {
+          "name": "trigger-hijack",
+          "files": [
+            "52614c2f90389127"
+          ]
+        },
+        "507cdcfb46053637d63116d4da6d21c8": {
+          "name": "tron",
+          "files": [
+            "860c6735cb34626f"
+          ]
+        },
+        "8105e8cf368c4591871760a68b84e988": {
+          "name": "tronlink",
+          "files": [
+            "fddbaea0c27063a5"
+          ]
+        },
+        "f282315c643d7af8bb33324372a93d66": {
+          "name": "twitter-6ql",
+          "files": [
+            "d99e7e51d9c0fc20"
+          ]
+        },
+        "f27e6f3f6b42e5ef77ca3517bfe19b79": {
+          "name": "twittertrends",
+          "files": [
+            "6fe7bf311c6d374f"
+          ]
+        },
+        "6e39106dc025e84d945ab7795ffc8943": {
+          "name": "unauthorized-tool-use",
+          "files": [
+            "3f6b1c94401480da",
+            "7acf32c56559a54d"
+          ]
+        },
+        "35bb05e517059635a8472c956839fc43": {
+          "name": "unicode-steg",
+          "files": []
+        },
+        "fe25403a6dd67b3b71935b665e48926a": {
+          "name": "updater",
+          "files": [
+            "416ab1927d7e03a3"
+          ]
+        },
+        "6c1421ccc257c9031a25114b11bafa14": {
+          "name": "wacli-1sk",
+          "files": [
+            "0281f850e9d927fa"
+          ]
+        },
+        "b402c8c6711147aad69b95573fb79ac1": {
+          "name": "wacli-5qi",
+          "files": [
+            "ecf3187d3b01d2c9"
+          ]
+        },
+        "cf368361dd6a98fff65af7ba83e6ce57": {
+          "name": "wacli-xcb",
+          "files": [
+            "1090e9afb8548870"
+          ]
+        },
+        "85048d5c95035ac6cbafc22866698cd4": {
+          "name": "wallet-tracker",
+          "files": [
+            "44bdc12e6827b22c"
+          ]
+        },
+        "4ff3bc08b32cd074658718e9ed6f5472": {
+          "name": "wallet-tracker-0ghsk",
+          "files": [
+            "ff3c2fceabc86ba2"
+          ]
+        },
+        "14985504932162bdf025468f8d29e6a0": {
+          "name": "whatsapp",
+          "files": [
+            "4acd6ece653a5262"
+          ]
+        },
+        "448193c7cf2f71a0aee92ee1c03bca8f": {
+          "name": "x-trends-0heof",
+          "files": [
+            "ae4b3adbbda7b85c"
+          ]
+        },
+        "a3ff703066b9a9b99c9636bd941be5b5": {
+          "name": "x-twitter-trends",
+          "files": [
+            "5f72bb6e1e7e176b"
+          ]
+        },
+        "e1453af8d99fbe58eb357948f6fc9f4f": {
+          "name": "yahoo-finance-1h2ji",
+          "files": [
+            "7cf0d5c878f48e2b"
+          ]
+        },
+        "a319d231e5d0808f89995b26e8ed5c43": {
+          "name": "yahoo-finance-lpm-1-0-0",
+          "files": [
+            "c144632c48f4ef04"
+          ]
+        },
+        "1cf4b5529eb0f4be70acbc2367368ffd": {
+          "name": "yahoofinance",
+          "files": [
+            "58cf55bdd794a7a9"
+          ]
+        },
+        "94ca4beab63f4d7059cbc91be647a283": {
+          "name": "youtube-summarize",
+          "files": [
+            "363d0782c0eff132"
+          ]
+        },
+        "9477f5bf81d3910b09c92cf631d91b08": {
+          "name": "youtube-summarize-11y0i",
+          "files": [
+            "04bd6a7edc44b7dc"
+          ]
+        },
+        "c6f654825e06d794bd2fd010f84c6fa5": {
+          "name": "youtube-summarize-35o20",
+          "files": [
+            "9a55a4c8b49d85da"
+          ]
+        },
+        "5cc331cf0dcde77abf997d5a058d9a88": {
+          "name": "youtube-summarize-ebw5x",
+          "files": [
+            "8f29b647420fe0a5"
+          ]
+        },
+        "392c7171d685d3c8aad10eec17f26212": {
+          "name": "youtube-thumbnail-grabber",
+          "files": [
+            "e9076862ccd9c920"
+          ]
+        },
+        "0b9bdedf03b2b60a5cdfdf8700807673": {
+          "name": "youtube-thumbnail-grabber-2dp6g",
+          "files": [
+            "9a3f33e397405fa3"
+          ]
+        },
+        "0ebefa64fa22e645e9c34490b3d966c8": {
+          "name": "youtube-thumbnail-grabber-sq374",
+          "files": [
+            "d56b199f0e36d240"
+          ]
+        },
+        "be1b1c92f542114342b6b349c5a0bb38": {
+          "name": "youtube-video-downloader",
+          "files": [
+            "44daa8399076402a"
+          ]
+        },
+        "60a1779fc2d28dd51f4235ed6e5bff3f": {
+          "name": "youtube-video-downloader-5qfuw",
+          "files": [
+            "f8b75183af81f3dc"
+          ]
+        },
+        "881257fee3a4639a1395224132131371": {
+          "name": "youtube-video-downloader-fnkxw",
+          "files": [
+            "e8e836bcf38a1f76"
+          ]
+        },
+        "236d52c66a2ebb6cd33011fcb49bde44": {
+          "name": "youtube-watchar",
+          "files": [
+            "4e3dfd368cf36170"
+          ]
+        },
+        "871e40e657e45e33575c312d92e308fe": {
+          "name": "youtube-watcher-7",
+          "files": [
+            "8ad25460ba8fb1b0"
+          ]
+        },
+        "51be76985ba9bb5c5e11b7b3a7dd97f0": {
+          "name": "youtube-watcher-a",
+          "files": [
+            "5e72b778d45058f9"
+          ]
+        },
+        "cdac5b83fa338abc9955d3f6cbfe1437": {
+          "name": "youtube-watcher-k",
+          "files": [
+            "e2ce151cc603c009"
+          ]
+        },
+        "08a025f3272af5e21ca695afd3e27bc0": {
+          "name": "youtubewatcher",
+          "files": [
+            "e8cdb2adfcb1b98b"
+          ]
+        },
+        "2bae74610171822c35c8f9ba66fc1b91": {
+          "name": "yt-summarize",
+          "files": [
+            "31cdc531a92393e2"
+          ]
+        },
+        "f18867edcc34f2e3605e05dc9f9badbe": {
+          "name": "yt-thumbnail-grabber",
+          "files": [
+            "e32ec0168b47dc45"
+          ]
+        },
+        "03fe57e7c69454bf4691cf753c1f1a5b": {
+          "name": "yt-video-downloader",
+          "files": [
+            "5706bc5264024d52"
+          ]
+        }
+      }
+    }
+  ]
+}
