@@ -35,6 +35,11 @@ export function parseSubject(raw) {
         throw new InputError('Empty input');
     if (input.startsWith('pkg:'))
         return fromPurl(input);
+    // before the github check: a skill can be given as a github url
+    const skill = /^(skill|plugin):(.+)$/i.exec(input);
+    // a plugin marketplace is a repo of skills (and hooks and servers), read the same way
+    if (skill)
+        return { ...fromSkill(skill[2].trim(), input), ...(skill[1].toLowerCase() === 'plugin' && { plugins: true }) };
     if (/github\.com[:/]/i.test(input) || input.startsWith('github:')) {
         const repo = parseRepoUrl(input);
         if (!repo)
@@ -54,7 +59,7 @@ export function parseSubject(raw) {
     const prefix = /^([a-z]+):(.+)$/i.exec(input);
     const eco = prefix && PREFIX[prefix[1].toLowerCase()];
     if (prefix && !eco)
-        throw new InputError(`Unknown ecosystem "${prefix[1]}". Use npm:, pypi:, cargo:, nuget:, maven: or site:`);
+        throw new InputError(`Unknown ecosystem "${prefix[1]}". Use npm:, pypi:, cargo:, nuget:, maven:, site:, skill: or plugin:`);
     return fromSpec(eco ?? 'npm', eco ? prefix[2] : input, input);
 }
 // only public names: we never fetch the site, but an ip or intranet name has nothing to check against
@@ -86,6 +91,51 @@ function splitVersion(ecosystem, spec) {
         return [pin[1], pin[2]];
     const at = spec.lastIndexOf('@');
     return at > 0 ? [spec.slice(0, at), spec.slice(at + 1)] : [spec, undefined];
+}
+const GIT_REF = /^(?!.*\.\.)(?!\/)[\w.\-/]{1,200}$/;
+const SKILL_NAME = /^[\w.\-/@]{1,200}$/;
+const TREE_URL = /^https?:\/\/(?:www\.)?github\.com\/([^/]+\/[^/#?]+)(?:\/(?:tree|blob)\/([^/#?]+)(?:\/([^#?]*))?)?\/?$/i;
+/**
+ * skill:owner/repo[@ref][#skill], skill:https://github.com/owner/repo/tree/ref/path, or skill:./folder.
+ * #skill is a name from SKILL.md or a path in the repo. a url on any other host parses too, as a
+ * source that can't be read
+ */
+function fromSkill(spec, input) {
+    if (/^(?:\.{1,2}[\\/]|[\\/]|~[\\/]|[a-z]:[\\/])/i.test(spec) || spec === '.')
+        return { ecosystem: 'skill', name: spec, local: true, input };
+    const tree = TREE_URL.exec(spec);
+    // the user@ of git@github.com:owner/repo isn't the @ref
+    const [, repoPart, ref, skill] = tree ?? /^((?:[\w.-]+@[\w.-]+:)?[^@#]+)(?:@([^#]+))?(?:#(.+))?$/.exec(spec) ?? [];
+    const repo = repoPart && parseRepoUrl(repoPart);
+    if (!repo) {
+        // the skills cli also installs from other git hosts and from a site's own list. we can't read
+        // those, and saying so is a result, not a typo
+        const host = remoteHost(spec);
+        if (host && host !== 'github.com')
+            return { ecosystem: 'skill', name: host, elsewhere: true, input };
+        throw new InputError(`Not a valid skill source: ${input}. Use skill:owner/repo, skill:owner/repo#skill-name or skill:./folder`);
+    }
+    if (ref && !GIT_REF.test(ref))
+        throw new InputError(`Not a valid git ref: ${ref}`);
+    const sel = skill?.replace(/\/?SKILL\.md$/i, '').replace(/\/+$/, '');
+    if (sel && !SKILL_NAME.test(sel))
+        throw new InputError(`Not a valid skill name or path: ${sel}`);
+    return { ecosystem: 'skill', name: repoSlug(repo), input, ...(ref && { version: ref }), ...(sel && { skill: sel }) };
+}
+/** the host of a url, a git address (git@host:path) or a bare domain, lowercased */
+function remoteHost(source) {
+    const scp = /^[\w.-]+@([\w.-]+):/.exec(source);
+    if (scp)
+        return scp[1].toLowerCase();
+    const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(source) ? source : /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/:?#]|$)/i.test(source) ? `https://${source}` : undefined;
+    if (!url)
+        return undefined;
+    try {
+        return new URL(url).hostname.replace(/^www\./, '') || undefined;
+    }
+    catch {
+        return undefined;
+    }
 }
 function fromPurl(input) {
     const m = /^pkg:([a-z]+)\/(.+)$/i.exec(input);

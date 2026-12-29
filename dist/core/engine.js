@@ -30,6 +30,7 @@ export class TrueOrigin {
         };
     }
     /** verify() for a list, with shared lookups batched first. never throws, failures come back as Errors */
+    /** `onProgress` also gets each result as it lands, for callers that can't wait for all of them */
     async verifyMany(inputs, concurrency = 4, onProgress, opts = {}) {
         const byEcosystem = new Map();
         for (const input of inputs) {
@@ -48,9 +49,9 @@ export class TrueOrigin {
         // a failed prefetch only costs speed, the checks still run
         await Promise.all([...byEcosystem].map(([eco, subjects]) => this.adapters.get(eco)?.prefetch?.(subjects).catch(() => undefined)));
         let done = 0;
-        return mapLimit(inputs, concurrency, async (i) => {
-            const r = await this.verify(i, opts).catch((e) => (e instanceof Error ? e : new Error(String(e))));
-            onProgress?.(++done, inputs.length);
+        return mapLimit(inputs, concurrency, async (input, i) => {
+            const r = await this.verify(input, opts).catch((e) => (e instanceof Error ? e : new Error(String(e))));
+            onProgress?.(++done, inputs.length, i, r);
             return r;
         });
     }

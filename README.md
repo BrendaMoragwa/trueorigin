@@ -2,7 +2,7 @@
 
 Checks that what Claude Code installs comes from the official source, and stops typosquats, made-up package names, look-alike repos, fake download sites and tampered agent skills before they reach your machine.
 
-Before a shell command runs, it looks at what the command would install, clone, or download and run: `npm`, `pnpm`, `yarn`, `bun`, `npx`, `pip` (including `-r requirements.txt`), `uv`, `poetry`, `cargo`, `dotnet`, `git clone`, `gh repo clone`, skill installs (`npx skills add`, `gh skill install`), and install scripts piped into a shell such as `curl ... | sh` or `irm ... | iex`. Before an edit to a dependency file lands (`package.json`, `requirements*.txt`, `pyproject.toml`, `Cargo.toml`, `.csproj`, `pom.xml`, `build.gradle`), it checks the dependencies the edit adds.
+Before a shell command runs, it looks at what the command would install, clone, or download and run: `npm`, `pnpm`, `yarn`, `bun`, `npx`, `pip` (including `-r requirements.txt`), `uv`, `poetry`, `cargo`, `dotnet`, `git clone`, `gh repo clone`, skill installs (`npx skills add`, `gh skill install`), MCP servers and plugin marketplaces added with `claude mcp add` or `claude plugin marketplace add`, and install scripts piped into a shell such as `curl ... | sh` or `irm ... | iex`. Before an edit to a dependency file lands (`package.json`, `requirements*.txt`, `pyproject.toml`, `Cargo.toml`, `.csproj`, `pom.xml`, `build.gradle`, `.mcp.json`), it checks the dependencies or servers the edit adds.
 
 It also gives Claude two tools: `verify_source` checks packages, GitHub repos, websites and skills, and `scan_project` checks every dependency a project lists.
 
@@ -20,6 +20,9 @@ In the VS Code extension: type `/`, pick Manage plugins, add the marketplace `Br
 - A skill that's blocked (part of it is hidden or harmful) or not checked (it couldn't be read): denied, and Claude is told what was found.
 - A skill from a publisher it can't confirm: you're asked first, and the prompt says what was found inside.
 - Anything else it can't confirm: it goes ahead, with a note for Claude.
+- A plugin marketplace nobody vouches for: you're asked first, like a skill. Its skills are read; its plugins' hooks and MCP servers are not.
+- A package version with no signed build, from a project that signed the ones before: treated as can't confirm, naming the last signed version. An official package that is merely new gets no output here; the note about new versions is printed by the `trueorigin` command line only.
+- A command or edit that touches trueorigin's own record of checked skills: denied.
 - Everything else, including commands that install nothing: no output, so your normal permission settings apply. It never approves anything on its own.
 - If a check can't run (offline, rate limited): it goes ahead with a note. A skill that couldn't be checked is denied, since a skill repo can be made too big to check on purpose. Claude Code allows a hook 60 seconds, and trueorigin answers by 50.
 
@@ -31,12 +34,12 @@ Node.js 20 or newer on your PATH. Claude Code doesn't ship Node for plugins, and
 
 ## What it reads, sends and keeps
 
-- **Reads:** the shell command Claude is about to run, and for a file edit, the dependency file being edited (plus any `-r` files it includes). Nothing else on disk, and no conversation text.
+- **Reads:** the shell command Claude is about to run, and for a file edit, the dependency file being edited (plus any `-r` files it includes). When a skill is used (Claude loads it, or you type `/name`), that skill's folder, and the skills folders it looks through to find it. Nothing else on disk, and no conversation text.
 - **Sends:** only the thing being checked (a package name and version, a repo URL, a domain, or a skill's repo) to the public services below. No account, no API key, no telemetry. Every request is a read-only HTTPS GET. If you set `GITHUB_TOKEN`, it's sent to `api.github.com` and nowhere else.
 - **Contacts only these hosts**, fixed in the code: `registry.npmjs.org`, `api.npmjs.org`, `api.deps.dev`, `api.github.com`, `raw.githubusercontent.com`, `codeload.github.com`, `pypi.org`, `crates.io`, `rubygems.org`, `repo.packagist.org`, `api.nuget.org`, `azuresearch-usnc.nuget.org`, `repo1.maven.org`, `packages.ecosyste.ms`, `hugovk.dev`, `dns.google`, `data.iana.org` and `publicsuffix.org`. Website checks also ask the registry's RDAP server for a domain's registration date. Those servers come from IANA's official list at `data.iana.org`, so they depend on the domain's ending.
 - **Never** runs anything it checks, downloads a package, clones a repo, or opens a website it's checking.
 - **Skills are the one thing it reads.** To compare a skill with the official copy and look for hidden code, it downloads the skill's repo from `codeload.github.com` as one archive and reads the files in memory. It never runs them, saves them, or shows their text to Claude: the answer only names files and line numbers. The list of official skills is one file from this project's repo on `raw.githubusercontent.com`.
-- **Keeps:** answers from those services in a local cache (`%LOCALAPPDATA%\trueorigin\cache` on Windows, `~/.cache/trueorigin` elsewhere) for up to 6 hours. Delete the folder at any time.
+- **Keeps:** answers from those services in a local cache (`%LOCALAPPDATA%\trueorigin\cache` on Windows, `~/.cache/trueorigin` elsewhere) for up to 6 hours. Delete the folder at any time. Also a fingerprint of each skill that passed the install check or that has loaded (hashes and file names, no file contents), in `seals.json` beside that folder on Windows and in `~/.local/state/trueorigin` elsewhere, signed with a key kept apart from it in `~/.config/trueorigin/seals.key`. Neither leaves your machine.
 
 Privacy policy: https://github.com/BrendaMoragwa/trueorigin/blob/main/PRIVACY.md
 
@@ -49,16 +52,16 @@ Privacy policy: https://github.com/BrendaMoragwa/trueorigin/blob/main/PRIVACY.md
 
 ## Settings
 
-- **Ask before unconfirmed installs** (plugin settings, or `TRUEORIGIN_HOOK_STRICT=1`): anything it can't confirm needs your OK. Off by default, since many small real packages have no repo or signed build to prove where they came from.
-- **`GITHUB_TOKEN`**: raises GitHub's limit from 60 to 5,000 requests an hour.
+- **When a source can't be confirmed** (plugin settings, or `TRUEORIGIN_HOOK_POLICY`): `note` tells Claude and goes ahead, `ask` needs your OK for anything it can't confirm, `official-only` denies it. Unset, skills ask and packages go ahead with a note, since many small real packages have no repo or signed build to prove where they came from.
+- **`GITHUB_TOKEN`**: raises GitHub's limit from 60 to 5,000 requests an hour. Only repo and website checks use that API; without a token and past the limit, a repo check still runs and says which facts it couldn't get.
 
 ## Troubleshooting
 
 - **Nothing is ever checked:** run `node --version`. It needs 20 or newer.
-- **"Rate limited by api.github.com":** set `GITHUB_TOKEN`, or wait an hour.
+- **"GitHub's API limit was reached":** the repo check ran without fork, age and owner facts. Set `GITHUB_TOKEN`, or wait an hour.
 - **A real small package comes back CAN'T CONFIRM:** expected when it has no repo or signed build. It still installs, with a note.
 - **Tools missing after an update:** reload the window and start a new chat. `/reload-plugins` doesn't restart MCP servers.
 
 Problems and questions: https://github.com/BrendaMoragwa/trueorigin/issues. Security reports: see SECURITY.md in the repo.
 
-This folder is built from the TypeScript in the repo's `src/` by `npm run build:plugin` at each release, and the release fails if it doesn't match.
+This plugin is built from the TypeScript in the repo's `src/` by the release workflow (`npm run build:plugin`) and published to the repo's `plugin` branch, which the marketplace installs from. The compiled files are not kept in the main branch.

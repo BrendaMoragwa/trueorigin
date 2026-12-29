@@ -111,8 +111,9 @@ export function siteNames(label) {
         out.add(n.replace(JOINED_PREFIX, '')).add(n.replace(JOINED_SUFFIX, ''));
     return [...out].filter((n) => n.length >= 2 && /^[a-z0-9][a-z0-9-]*$/.test(n));
 }
-// labels that say nothing about the project: www.x.com, api.x.com, status.x.com
-const INFRA = new Set(['www', 'api', 'm', 'static', 'assets', 'blog', 'beta', 'staging', 'status', 'mail', 'dl', 'en', 'learn', 'help', 'support']);
+// labels that say nothing about the project: www.x.com, api.x.com, status.x.com. mcp.x.com is where
+// x serves its mcp endpoint, not a site named after the "mcp" package
+const INFRA = new Set(['www', 'api', 'mcp', 'm', 'static', 'assets', 'blog', 'beta', 'staging', 'status', 'mail', 'dl', 'en', 'learn', 'help', 'support']);
 /** project names in the subdomains, nearest first: flask.palletsprojects.com -> flask (and paypal.com.evil.net -> paypal) */
 export function subdomainNames(host, site) {
     if (!host.endsWith(`.${site}`))

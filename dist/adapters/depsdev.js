@@ -18,18 +18,23 @@ export class DepsDev {
             return undefined;
         return { ...(typeof j.homepage === 'string' && j.homepage && { homepage: j.homepage }), ...(typeof j.starsCount === 'number' && { stars: j.starsCount }) };
     }
-    /** first and latest release. 49KB for preact's 293 versions, so only fetched when needed */
-    async releases(system, name) {
+    /** every version with a date, oldest first. 49KB for preact's 293 versions, so only fetched when needed */
+    async versions(system, name) {
         const p = await getJson(this.http, `${BASE}/systems/${system}/packages/${encodeURIComponent(name)}`);
-        const dated = (p?.versions ?? []).flatMap((v) => {
-            const t = Date.parse(v.publishedAt ?? '');
-            return Number.isNaN(t) ? [] : [{ t, isDefault: !!v.isDefault }];
-        });
+        return (p?.versions ?? [])
+            .flatMap((v) => {
+            const at = Date.parse(v.publishedAt ?? '');
+            return Number.isNaN(at) ? [] : [{ ...(v.versionKey?.version && { version: v.versionKey.version }), at, isDefault: !!v.isDefault }];
+        })
+            .sort((a, b) => a.at - b.at);
+    }
+    /** first and latest release */
+    async releases(system, name) {
+        const dated = await this.versions(system, name);
         if (!dated.length)
             return undefined;
-        const times = dated.map((d) => d.t);
-        const latest = dated.find((d) => d.isDefault)?.t ?? Math.max(...times);
-        return { first: new Date(Math.min(...times)), latest: new Date(latest) };
+        const latest = dated.find((d) => d.isDefault)?.at ?? dated[dated.length - 1].at;
+        return { first: new Date(dated[0].at), latest: new Date(latest) };
     }
     /** declared links for one version (deps.dev resolves maven's inherited parent poms for us) */
     async sourceLinks(system, name, version) {

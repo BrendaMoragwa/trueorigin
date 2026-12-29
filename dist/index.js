@@ -11,10 +11,11 @@ import { PackageAdapter } from './adapters/package.js';
 import { PopularLists } from './adapters/popular.js';
 import { CargoSource, ComposerSource, GemSource, NpmSource, PypiSource } from './adapters/registries.js';
 import { NO_STATS, TopListStats } from './adapters/stats.js';
+import { SkillAdapter, SkillIndex } from './adapters/skill.js';
 import { SiteAdapter } from './adapters/website.js';
 import { TrueOrigin } from './core/engine.js';
 export { TrueOrigin } from './core/engine.js';
-export { actionFor, exitCodeFor } from './core/policy.js';
+export { actionFor, answerFor, exitCodeFor, stops } from './core/policy.js';
 export { displayPurl } from './core/purl.js';
 export { InputError, parseSubject } from './core/subject.js';
 export function createTrueOrigin(opts = {}) {
@@ -35,6 +36,7 @@ export function createTrueOrigin(opts = {}) {
     const maven = new MavenSource(http, deps);
     // the site check verifies --for with the engine it belongs to
     const site = new SiteAdapter(new Dns(http), new Rdap(http, rdapHosts), deps, gh, npmRegistry, popular, { npm, pypi, cargo, nuget, maven }, (i) => engine.verify(i));
+    const skills = new SkillAdapter(http, new SkillIndex(http), opts.onDownload);
     const engine = new TrueOrigin([
         new PackageAdapter('npm', npm, new NpmStats(npmRegistry, popular), gh, deps),
         new PackageAdapter('pypi', pypi, new TopListStats('pypi', popular, eco), gh, deps),
@@ -43,6 +45,7 @@ export function createTrueOrigin(opts = {}) {
         new PackageAdapter('maven', maven, NO_STATS, gh, deps),
         new GitHubAdapter(gh, npmRegistry, deps, [npm, pypi, cargo, nuget, maven, new GemSource(http), new ComposerSource(http)]),
         site,
+        skills,
     ]);
     return engine;
 }

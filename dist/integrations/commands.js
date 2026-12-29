@@ -7,7 +7,7 @@ const PREFIXES = new Set(['sudo', 'command', 'exec', 'time', 'nohup', 'env', 'if
 const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const PYTHONS = new Set(['python', 'python3', 'py']);
 /** what `trueorigin <tool> ...` can wrap: everything below except install-package, a powershell cmdlet */
-export const INSTALLERS = new Set(['npm', 'pnpm', 'yarn', 'bun', 'npx', 'bunx', 'pnpx', 'pip', 'pip3', 'pipx', 'uv', 'uvx', 'poetry', 'pdm', 'cargo', 'dotnet', 'nuget', 'git', 'gh', ...PYTHONS]);
+export const INSTALLERS = new Set(['npm', 'pnpm', 'yarn', 'bun', 'npx', 'bunx', 'pnpx', 'skills', 'pip', 'pip3', 'pipx', 'uv', 'uvx', 'poetry', 'pdm', 'cargo', 'dotnet', 'nuget', 'git', 'gh', 'claude', ...PYTHONS]);
 export function installTargets(line, dialect = 'bash') {
     return merge(splitCommands(line, dialect).map(stripPrefixes));
 }
@@ -20,6 +20,8 @@ function merge(commands) {
 }
 // install scripts: curl ... | sh, irm ... | iex, bash <(curl ...), sh -c "$(curl ...)"
 const FETCHERS = new Set(['curl', 'wget', 'iwr', 'irm', 'invoke-webrequest', 'invoke-restmethod']);
+/** a line that might install or download something. cheap, for callers that read whole files a line at a time */
+export const MAY_INSTALL = new RegExp(String.raw `(?:^|[^\w-])(?:${[...INSTALLERS, ...FETCHERS].join('|')})(?:\.exe|\.cmd)?\s`, 'i');
 const SHELLS = new Map([
     ...['sh', 'bash', 'zsh', 'dash', 'ksh'].map((s) => [s, 'bash']),
     ...['iex', 'invoke-expression', 'pwsh', 'powershell'].map((s) => [s, 'powershell']),
@@ -224,6 +226,8 @@ function targetsOf(argv, reqs) {
             return runTarget(argv.slice(1));
         case 'install-package': // visual studio's package manager console
             return nugetInstall(argv.slice(1));
+        case 'skills': // the skills cli installed globally
+            return skillsTargets(argv.slice(1));
     }
     if (PYTHONS.has(tool)) {
         // python -m pip install ..., with or without interpreter flags in front (python -u -m pip)
@@ -288,10 +292,92 @@ function bySubcommand(tool, sub, rest, reqs) {
         case 'git':
             return sub === 'clone' ? cloneTarget(rest) : [];
         case 'gh':
+            if ((sub === 'skill' || sub === 'skills') && (rest[0] === 'install' || rest[0] === 'add'))
+                return ghSkillInstall(rest.slice(1)).inputs;
             return sub === 'repo' && rest[0] === 'clone' && rest[1] ? [rest[1].includes('github.com') ? rest[1] : `github:${rest[1]}`] : [];
+        case 'claude':
+            if (sub === 'mcp')
+                return mcpAdd(rest);
+            return sub === 'plugin' ? marketplaceSource(rest) : [];
         default:
             return [];
     }
+}
+/** what checking a server comes down to: the package its command runs (npx -y @scope/server, uvx name), or the site it's served from */
+export function mcpServerInputs(server) {
+    if (typeof server.command === 'string') {
+        const args = Array.isArray(server.args) ? server.args.filter((a) => typeof a === 'string') : [];
+        return commandTargets([server.command, ...args]).inputs;
+    }
+    const url = [server.url, server.httpUrl, server.serverUrl].find((u) => typeof u === 'string');
+    return url ? siteOf(url) : [];
+}
+/** the site an address is served from. nothing for a local or non-http one: there's nothing to check it against */
+function siteOf(url) {
+    try {
+        const u = new URL(url);
+        return /^https?:$/.test(u.protocol) ? [u.origin] : [];
+    }
+    catch {
+        return [];
+    }
+}
+// claude mcp add [-t stdio|http|sse] [-s scope] [-e K=V]... [-H header]... <name> [--] <command> [args...]
+// claude mcp add -t http <name> <url>; claude mcp add-json <name> '<json>'
+const MCP_VALUE_FLAGS = new Set(['-t', '--transport', '-s', '--scope', '-e', '--env', '-H', '--header', '--client-id', '--client-secret', '--callback-port']);
+function mcpAdd(args) {
+    const [sub, ...rest] = args;
+    if (sub === 'add-json') {
+        const json = rest.find((a) => a.trimStart().startsWith('{'));
+        try {
+            return json ? mcpServerInputs(JSON.parse(json)) : [];
+        }
+        catch {
+            return [];
+        }
+    }
+    if (sub !== 'add')
+        return [];
+    let transport = 'stdio';
+    const pos = [];
+    for (let i = 0; i < rest.length; i++) {
+        const a = rest[i];
+        if (a === '--') {
+            pos.push(...rest.slice(i + 1)); // everything after is the server's own command line
+            break;
+        }
+        const eq = /^--transport=(.+)$/.exec(a);
+        if (eq)
+            transport = eq[1];
+        else if (a === '-t' || a === '--transport')
+            transport = rest[++i] ?? transport;
+        else if (a.startsWith('-')) {
+            if (MCP_VALUE_FLAGS.has(a))
+                i++;
+        }
+        else
+            pos.push(a);
+    }
+    const [, ...target] = pos; // the name comes first
+    if (!target.length)
+        return [];
+    return transport === 'stdio' ? commandTargets(target).inputs : siteOf(target[0]);
+}
+// claude plugin marketplace add <owner/repo[@ref] | github url | path>
+// claude plugin install <name> --marketplace <the same>
+// a plugin install by name alone uses a marketplace that was added already, so the marketplace is the
+// thing to check. it goes in as plugin:, read the way a skills repo is. a local folder or another git
+// host: nothing we can read
+function marketplaceSource(rest) {
+    const named = rest.findIndex((a) => a === '--marketplace' || a.startsWith('--marketplace='));
+    const given = named >= 0 ? (rest[named].includes('=') ? rest[named].slice(rest[named].indexOf('=') + 1) : rest[named + 1]) : rest[0] === 'marketplace' && rest[1] === 'add' ? rest.slice(2).find((a) => !a.startsWith('-')) : undefined;
+    if (!given)
+        return [];
+    if (/github\.com[:/]/i.test(given))
+        return [`plugin:${given}`];
+    // owner/repo, with the branch or tag claude code takes after @ or #
+    const short = /^([\w-][\w.-]*\/[\w.-]+?)(?:[@#]([\w.\-/]+))?$/.exec(given);
+    return short ? [`plugin:${short[1]}${short[2] ? `@${short[2]}` : ''}`] : [];
 }
 // uvx [flags] <pkg>[@version] [args], pipx run, uv tool run. --from/--spec names the package explicitly.
 const RUN_VALUE_FLAGS = new Set(['--with', '-w', '--with-requirements', '--with-editable', '--python', '-p', '--index', '--index-url', '-i', '--extra-index-url', '--directory', '--cache-dir', '--pip-args']);
@@ -334,7 +420,7 @@ function npxTarget(args) {
             return [];
         if (a.startsWith('-'))
             continue;
-        return specOrNone(a);
+        return /^skills(?:@[^/]+)?$/.test(a) ? [...specOrNone(a), ...skillsTargets(args.slice(i + 1))] : specOrNone(a);
     }
     return [];
 }
@@ -426,16 +512,165 @@ const GIT_VALUE_FLAGS = new Set([
     '-b', '--branch', '--depth', '-o', '--origin', '--reference', '--separate-git-dir', '-c', '--config', '--filter',
     '-j', '--jobs', '--template', '-u', '--upload-pack', '--shallow-since', '--shallow-exclude',
 ]);
-// TODO: other forges (gitlab, codeberg) once we can check them
+// TODO: other forges (gitlab, codeberg) once we can check them. until then only a clone into
+// a skills folder is held up: that one is an install
 function cloneTarget(args) {
+    const pos = [];
+    let branch;
     for (let i = 0; i < args.length; i++) {
         const a = args[i];
+        if (a === '-b' || a === '--branch')
+            branch = args[i + 1];
         if (a.startsWith('-')) {
             if (GIT_VALUE_FLAGS.has(a))
                 i++;
             continue;
         }
-        return /github\.com[:/]/i.test(a) ? [a] : [];
+        pos.push(a);
     }
-    return [];
+    const [url, dest] = pos;
+    if (!url)
+        return [];
+    const github = /github\.com[:/]/i.test(url);
+    if (!dest || !SKILLS_DIR.test(dest))
+        return github ? [url] : [];
+    const src = parseSkillSource(url);
+    if (src.local)
+        return [];
+    return src.slug ? [url, skillInput(src.slug, branch, undefined)] : [...(github ? [url] : []), `skill:${url}`];
+}
+// ---- skills: npx skills add, gh skill install, git clone into a skills folder
+const SKILLS_ADD = new Set(['add', 'a', 'install', 'i']);
+// these take several values each (--agent claude-code codex); --rename takes one
+const SKILLS_LIST_FLAGS = new Set(['-a', '--agent', '--exclude', '--metadata', '--subagent']);
+const VERSION_PIN = /^v?\d+(?:\.\d+)+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$|^[0-9a-f]{40}$/i;
+const LOCAL = /^(?:\.{1,2}(?:[\\/]|$)|[\\/]|~[\\/]|[a-z]:[\\/])/i;
+export function parseSkillSource(raw) {
+    if (LOCAL.test(raw))
+        return { local: true };
+    let s = raw.replace(/^github:/i, '');
+    let ref;
+    let filter;
+    const hash = s.indexOf('#');
+    if (hash > 0) {
+        const frag = s.slice(hash + 1);
+        const at = frag.indexOf('@');
+        ref = (at < 0 ? frag : frag.slice(0, at)) || undefined;
+        filter = at < 0 ? undefined : frag.slice(at + 1) || undefined;
+        s = s.slice(0, hash);
+    }
+    const tree = /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)\/tree\/([^/]+)(?:\/(.+?))?\/?$/i.exec(s);
+    if (tree)
+        return { slug: `${tree[1]}/${tree[2]}`, ref: tree[3], ...(tree[4] && { subpath: tree[4] }), ...(filter && { filter }), tree: true };
+    const url = /^(?:https?:\/\/(?:www\.)?github\.com\/|git@github\.com:)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(s);
+    if (url)
+        return { slug: `${url[1]}/${url[2]}`, ...(ref && { ref }), ...(filter && { filter }) };
+    if (s.includes(':') || /^[./]/.test(s))
+        return {};
+    const short = /^([\w.-]+)\/([\w.-]+?)(?:\.git)?@(.+)$/.exec(s);
+    if (short) {
+        const slug = `${short[1]}/${short[2]}`;
+        // after the @ is a version or commit when it looks like one, otherwise a skill name
+        return !ref && !filter && VERSION_PIN.test(short[3]) ? { slug, ref: short[3] } : { slug, ...(ref && { ref }), filter: filter ?? short[3] };
+    }
+    const plain = /^([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/(.+?))?\/?$/.exec(s);
+    if (plain)
+        return { slug: `${plain[1]}/${plain[2]}`, ...(ref && { ref }), ...(plain[3] && { subpath: plain[3] }), ...(filter && { filter }) };
+    return {};
+}
+const skillInput = (slug, ref, sel) => `skill:${slug}${ref ? `@${ref}` : ''}${sel ? `#${sel}` : ''}`;
+function sourceInputs(src, names, raw) {
+    // a folder, or a source we can't read: passed on as written, so the check gets to say which.
+    // dropping the second kind here is how an install from another host used to go through unchecked
+    if (!src.slug)
+        return [`skill:${raw}`];
+    const picked = names.filter((n) => n !== '*');
+    const narrow = src.subpath && src.filter ? `${src.subpath}/${src.filter}` : (src.filter ?? src.subpath);
+    // --skill names are looked for inside the folder the source points at
+    return picked.length ? picked.map((n) => skillInput(src.slug, src.ref, src.subpath ? `${src.subpath}/${n}` : n)) : [skillInput(src.slug, src.ref, narrow)];
+}
+/** `skills add <source> [--skill a b] [-a agent...]`, args from the subcommand on. at: the source's index in args */
+export function skillsInstall(args) {
+    if (!SKILLS_ADD.has(args[0] ?? ''))
+        return undefined;
+    let at = -1;
+    const names = [];
+    for (let i = 1; i < args.length; i++) {
+        const a = args[i];
+        if (a === '--list' || a === '-l')
+            return undefined; // lists what's there, installs nothing
+        const eq = /^(?:--skill|-s)=(.+)$/.exec(a);
+        if (eq)
+            names.push(eq[1]);
+        else if (a === '--skill' || a === '-s')
+            while (i + 1 < args.length && !args[i + 1].startsWith('-'))
+                names.push(args[++i]);
+        else if (SKILLS_LIST_FLAGS.has(a))
+            while (i + 1 < args.length && !args[i + 1].startsWith('-'))
+                i++;
+        else if (a === '--rename')
+            i++;
+        else if (!a.startsWith('-') && at < 0)
+            at = i;
+    }
+    // `skills install` with no source restores the project's skills-lock.json
+    return at < 0 ? undefined : { at, source: args[at], names };
+}
+function skillsTargets(args) {
+    const found = skillsInstall(args);
+    return found ? sourceInputs(parseSkillSource(found.source), found.names, found.source) : [];
+}
+const GH_SKILL_FLAGS = new Set(['--agent', '--dir', '--scope', '-a', '-d', '-s']);
+/** gh skill install <owner/repo> [skill[@version]] [--pin ref], args after install. pinned: it names a version already */
+export function ghSkillInstall(args) {
+    const pos = [];
+    let pin;
+    for (let i = 0; i < args.length; i++) {
+        const a = args[i];
+        if (a === '--pin')
+            pin = args[++i];
+        else if (a.startsWith('--pin='))
+            pin = a.slice(6);
+        else if (GH_SKILL_FLAGS.has(a))
+            i++;
+        else if (!a.startsWith('-'))
+            pos.push(a);
+    }
+    // gh only installs from github, so anything else is a command that fails on its own
+    const src = pos[0] ? parseSkillSource(pos[0]) : undefined;
+    if (!src?.slug)
+        return { inputs: [], pinned: false };
+    const [name, version] = (pos[1] ?? '').split('@');
+    return { inputs: [skillInput(src.slug, pin ?? version ?? src.ref, name || src.filter || src.subpath)], pinned: Boolean(pin ?? version) };
+}
+// a clone into a skills folder is a skill install: git clone <url> .claude/skills/x
+const SKILLS_DIR = /(?:^|[\\/])skills(?:[\\/]|$)/i;
+const RUNNERS = new Set(['npx', 'bunx', 'pnpx']);
+/**
+ * the same install, held to the commit that was checked, so what gets installed is what was read:
+ * owner/repo -> owner/repo#<commit>, a tree url gets the commit as its ref, gh skill gets --pin.
+ * undefined when there's nothing to pin (a local folder, another host, or it's pinned to a commit already).
+ */
+export function pinSkillInstall(argv, commit) {
+    const tool = toolName(argv[0] ?? '');
+    if (tool === 'gh' && (argv[1] === 'skill' || argv[1] === 'skills') && (argv[2] === 'install' || argv[2] === 'add')) {
+        return ghSkillInstall(argv.slice(3)).pinned ? undefined : [...argv, '--pin', commit];
+    }
+    let start = tool === 'skills' ? 1 : -1;
+    const from = RUNNERS.has(tool) ? 1 : (tool === 'npm' && (argv[1] === 'exec' || argv[1] === 'x')) || ((tool === 'pnpm' || tool === 'yarn') && argv[1] === 'dlx') || (tool === 'bun' && argv[1] === 'x') ? 2 : -1;
+    if (from > 0) {
+        const pkg = argv.findIndex((a, j) => j >= from && !a.startsWith('-'));
+        if (pkg > 0 && /^skills(?:@[^/]+)?$/.test(argv[pkg]))
+            start = pkg + 1;
+    }
+    if (start < 0)
+        return undefined;
+    const found = skillsInstall(argv.slice(start));
+    const src = found && parseSkillSource(found.source);
+    if (!found || !src?.slug || (src.ref && /^[0-9a-f]{40}$/i.test(src.ref)))
+        return undefined;
+    const out = [...argv];
+    const path = src.subpath ? `/${src.subpath}` : '';
+    out[start + found.at] = src.tree ? `https://github.com/${src.slug}/tree/${commit}${path}` : `${src.slug}${path}#${commit}${src.filter ? `@${src.filter}` : ''}`;
+    return out;
 }

@@ -21,17 +21,24 @@ export async function scanProjects(engine, paths, { limit = Infinity, onStart, o
     const deps = [...listedIn].slice(0, limit);
     if (deps.length)
         onStart?.(files, deps.length);
-    const results = await engine.verifyMany(deps.map(([input]) => input), CONCURRENCY, onProgress);
-    const all = deps.map(([input, files], i) => {
+    return { ...(await checkListed(engine, files, deps, onProgress)), found: listedIn.size };
+}
+/** inputs checked under `files` (where each was listed), worst first */
+export async function checkListed(engine, files, listed, onProgress) {
+    const results = await engine.verifyMany(listed.map(([input]) => input), CONCURRENCY, onProgress);
+    const all = listed.map(([input, files], i) => {
         const r = results[i];
         return r instanceof Error ? { input, files, error: r } : { input, files, result: r };
     });
+    return sortReport(files, listed.length, all);
+}
+function sortReport(files, found, all) {
     const checked = all.filter((r) => 'result' in r);
     return {
         files,
-        found: listedIn.size,
+        found,
         all,
-        problems: checked.filter((r) => !isOfficial(r.result.verdict)).sort((a, b) => byRisk(a.result.verdict, b.result.verdict)),
+        problems: checked.filter((r) => !isOfficial(r.result.verdict)).sort((a, b) => byRisk(a.result, b.result)),
         official: checked.filter((r) => isOfficial(r.result.verdict)),
         failed: all.filter((r) => 'error' in r),
     };

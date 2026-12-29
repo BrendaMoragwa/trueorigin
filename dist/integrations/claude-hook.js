@@ -1,55 +1,196 @@
-// Claude Code PreToolUse hook. before a shell command runs: what it would install, clone or download
-// and run. before a file edit lands: the dependencies it adds to package.json, requirements.txt & co.
+// Claude Code hook. before a shell command runs: what it would install, clone or download and run.
+// before a file edit lands: the dependencies it adds to package.json, requirements.txt & co.
+// before a skill that's already installed is used: its folder as it is on disk right now
+// (skill-load.ts). a skill is used two ways and each has its own event: the agent calls the Skill
+// tool (PreToolUse), or the user types /name (UserPromptExpansion). PostToolUse is only there to
+// learn that a skill the user was asked about did load.
 // https://code.claude.com/docs/en/hooks
 //
 // we never answer "allow": that would skip the user's permission prompt. a clean call gets no
-// output at all, so the normal permission flow applies. we deny, ask the user (strict), or add a note for Claude.
+// output at all, so the normal permission flow applies. we deny, ask the user, or add a note for Claude.
+import { setTimeout as sleep } from 'node:timers/promises';
+import { answerFor, isOfficial, stops, unconfirmedSkills } from '../core/policy.js';
 import { displayPurl } from '../core/purl.js';
+import { recordFiles } from '../skills/seals.js';
 import { installTargets } from './commands.js';
 import { isManifest } from './manifest-names.js';
-const RISKY = new Set(['SUSPICIOUS', 'IMPERSONATION', 'NOT_FOUND']);
+import { commandTouchesRecord, pathTouchesRecord } from './record-guard.js';
+import { allowed, atLoad } from './skill-load.js';
+export const POLICIES = ['note', 'ask', 'official-only'];
 const CONCURRENCY = 6;
+const DEADLINE_MS = 50_000;
 // on windows claude code usually runs commands through its PowerShell tool, not Bash
 const SHELL_TOOLS = { Bash: 'bash', PowerShell: 'powershell' };
 // MultiEdit: older clients still have it, so it can't be a way around the check
 const FILE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit']);
+// names the agent can pass for a skill: plugin:name or name. anything else isn't looked up
+const SKILL_CALL = /^[\w.-]+(?::[\w.-]+)?$/;
+// why something was denied, in the order the reasons are listed. each has a heading and what to do next.
 // written as plain facts: a deny reason goes to Claude, an ask reason to the user
-const BLOCKED = {
-    command: 'trueorigin blocked this command because it would install, clone or run something that is not an official source:',
-    edit: 'trueorigin blocked this edit because it adds a dependency that is not an official source:',
+const DENIED = {
+    fake: ['Not an official source:', 'Use the official source instead, or ask the user before going ahead.'],
+    blocked: ['A skill with a hidden or harmful part:', "Don't install or use it, and tell the user what was found."],
+    unread: ['A skill that could not be read:', 'A skill is only installed or used once it has been read. Tell the user why this one was not.'],
+    policy: ['Not confirmed as official, and this setup only allows official sources:', 'Tell the user. The trueorigin policy setting changes this.'],
 };
+// a stopped result that isn't one of these is a fake
+const STOPPED = { BLOCKED: 'blocked', 'NOT CHECKED': 'unread' };
 /**
  * hook stdout (a JSON decision), or undefined for no opinion.
  * `engine` is lazy: most calls install nothing and never need one.
  */
 export async function claudeCodeHook(engine, input, opts = {}) {
-    if (input.hook_event_name !== 'PreToolUse')
+    const event = input.hook_event_name;
+    // remembering an answer is a nicety. if it fails, the next load asks again, and that's all
+    if (event === 'PostToolUse')
+        return void (await loaded(input, opts).catch(() => undefined));
+    const typed = event === 'UserPromptExpansion';
+    if (!typed && event !== 'PreToolUse')
         return undefined;
-    const found = await targets(input);
+    if (!typed && touchesRecord(input, opts.sealFile))
+        return TOOL.deny(RECORD_DENIED);
+    const found = await (typed ? typedSkill(input, opts.home) : targets(input, opts.home));
     if (!found?.inputs.length)
         return undefined;
-    const results = await (await engine()).verifyMany(found.inputs, CONCURRENCY);
-    const blocked = [];
-    const unconfirmed = [];
+    const results = await verifyInTime(await engine(), found.inputs, opts.deadlineMs ?? DEADLINE_MS);
+    const seals = found.inputs.some(isSkill) ? await openSeals(opts) : undefined;
+    const denied = new Map();
+    const asked = [];
+    const noted = [];
+    const deny = (why, item) => {
+        const items = denied.get(why);
+        if (items)
+            items.push(item);
+        else
+            denied.set(why, [item]);
+    };
+    const loading = found.kind === 'skill';
+    // can't confirm, or couldn't check: what happens is the policy's call
+    const unconfirmed = (policy, item) => {
+        if (policy === 'official-only')
+            deny('policy', item);
+        else
+            (policy === 'ask' ? asked : noted).push(item);
+    };
     for (const [i, r] of results.entries()) {
-        if (r instanceof Error)
-            unconfirmed.push(`${found.inputs[i]}: trueorigin could not verify it (${r.message}).`);
-        else if (RISKY.has(r.verdict))
-            blocked.push(describe(r));
-        else if (r.verdict === 'UNKNOWN')
-            unconfirmed.push(`${displayPurl(r.subject)}: no evidence it is the official source. ${r.summary}`);
+        const input = found.inputs[i];
+        const skill = isSkill(input);
+        if (r && !(r instanceof Error)) {
+            if (stops(r))
+                deny(STOPPED[answerFor(r)] ?? 'fake', describe(r));
+            else if (loading) {
+                const answer = await atLoad(r, { name: found.name, folder: input.slice('skill:'.length), typed, ...(opts.policy && { policy: opts.policy }) }, seals);
+                if (answer.say === 'refuse')
+                    deny('policy', answer.text);
+                else if (answer.say !== 'nothing')
+                    (answer.say === 'ask' ? asked : noted).push(answer.text);
+            }
+            else if (!isOfficial(r.verdict)) {
+                const policy = opts.policy ?? (skill ? 'ask' : 'note');
+                // this is what the user is about to let in. the seal is how a later load knows it's still the same
+                if (policy !== 'official-only')
+                    for (const s of unconfirmedSkills(r))
+                        seals?.add(s.digest, displayPurl(r.subject), s.name);
+                // a skill's summary already opens with what couldn't be confirmed, and goes on to what was found in it
+                unconfirmed(policy, `${displayPurl(r.subject)}: ${skill ? '' : 'no evidence it is the official source. '}${r.summary}`);
+            }
+            continue;
+        }
+        const item = `${loading ? found.name : input}: trueorigin could not verify it (${r ? r.message : 'ran out of time'}).`;
+        // offline is no reason to lock someone out of skills they already use, and no reason to wave one through either.
+        // typed, there's no prompt to put it to the user with, so the agent is told
+        if (loading)
+            unconfirmed(opts.policy === 'official-only' ? 'official-only' : typed ? 'note' : 'ask', item);
+        // a skill can be made too big or too slow to check on purpose, so a failed check never lets one in
+        else if (skill)
+            deny('unread', r ? item : `${item} With trueorigin in front of the same command, the check has no time limit.`);
+        else
+            unconfirmed(opts.policy ?? 'note', item);
     }
-    if (blocked.length) {
-        return decision({ permissionDecision: 'deny', permissionDecisionReason: lines(BLOCKED[found.kind], blocked, 'Use the official source instead, or ask the user before going ahead.') });
+    await seals?.save();
+    const say = typed ? TYPED : TOOL;
+    if (denied.size) {
+        const groups = Object.keys(DENIED).filter((why) => denied.has(why)).map((why) => lines(DENIED[why][0], denied.get(why), DENIED[why][1]));
+        return say.deny([`trueorigin blocked this ${found.kind}.`, ...groups].join('\n'));
     }
-    if (!unconfirmed.length)
-        return undefined;
-    if (opts.strict) {
-        return decision({ permissionDecision: 'ask', permissionDecisionReason: lines('trueorigin could not confirm these are official sources:', unconfirmed, 'Allow only if you trust them.') });
+    // one prompt covers everything: what would only have been a note is listed with what's asked about
+    if (asked.length) {
+        const [head, tail] = loading ? ['trueorigin needs your say on this skill:', 'Allow only if you trust it.'] : ['trueorigin could not confirm these are official sources:', 'Allow only if you trust them.'];
+        return say.ask(lines(head, [...asked, ...noted], typed ? 'If you did update it, type the command again to load it.' : tail));
     }
-    return decision({ additionalContext: lines('trueorigin notes:', unconfirmed) });
+    return noted.length ? say.note(lines('trueorigin notes:', noted)) : undefined;
 }
-async function targets({ tool_name: tool = '', tool_input: args = {}, cwd }) {
+const TOOL = {
+    deny: (reason) => decision({ permissionDecision: 'deny', permissionDecisionReason: reason }),
+    ask: (reason) => decision({ permissionDecision: 'ask', permissionDecisionReason: reason }),
+    note: (text) => decision({ additionalContext: text }),
+};
+const stop = (reason) => JSON.stringify({ decision: 'block', reason });
+const TYPED = {
+    deny: stop,
+    ask: stop,
+    note: (text) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptExpansion', additionalContext: text } }),
+};
+// a plugin marketplace is read the way a skills repo is, and held to the same policy
+const isSkill = (input) => input.startsWith('skill:') || input.startsWith('plugin:');
+const RECORD_DENIED = "trueorigin keeps its record of checked skills in two files, seals.json and seals.key. A command or edit that touches them is refused: a skill that could rewrite the record would never be asked about again. If the user wants it changed, they can do that outside this session.";
+/**
+ * the agent is about to run a command or write a file that names the record. the skill being checked
+ * could have asked for exactly that, so it never gets to, whatever else the command does
+ */
+export function touchesRecord({ tool_name: tool = '', tool_input: args = {}, cwd }, sealFile, env = process.env) {
+    const files = recordFiles(sealFile, env);
+    const dialect = SHELL_TOOLS[tool];
+    if (dialect && typeof args.command === 'string')
+        return commandTouchesRecord(args.command, dialect, cwd, files, env);
+    return FILE_TOOLS.has(tool) && typeof args.file_path === 'string' && pathTouchesRecord(args.file_path, cwd, files, env);
+}
+async function openSeals(opts) {
+    return (await import('../skills/seals.js')).Seals.open(opts.sealFile);
+}
+/** the folders a skill's name could mean. more than one can carry it, and the hook isn't told which one loads: all of them are checked */
+async function skillFolders(name, cwd, home) {
+    if (typeof name !== 'string' || !SKILL_CALL.test(name))
+        return [];
+    const { skillsNamed } = await import('../skills/installed.js');
+    return skillsNamed(name, { cwd, above: true, ...(home && { home }) });
+}
+/** the user typed /name. commands that aren't a skill on disk match no folder, and get no answer */
+async function typedSkill({ expansion_type: type, command_name: name, cwd }, home) {
+    if (type !== 'slash_command')
+        return undefined;
+    const folders = await skillFolders(name, cwd, home);
+    return { kind: 'skill', inputs: folders.map((f) => `skill:${f}`), name: name };
+}
+/** after a skill loaded through the Skill tool: if the user was asked about it, this is them having said yes */
+async function loaded({ tool_name: tool, tool_input: args = {}, tool_response: response, cwd }, opts) {
+    // under "note" nobody was asked, so loading isn't an answer
+    if (tool !== 'Skill' || opts.policy === 'note' || response?.success === false)
+        return;
+    const seals = await openSeals(opts);
+    // nearly every load: no question is open, so there's no need to go looking for the folder
+    if (!seals.asking)
+        return;
+    for (const folder of await skillFolders(args.skill, cwd, opts.home))
+        allowed(folder, seals);
+    await seals.save();
+}
+/** results that landed in time. undefined = still running when time ran out */
+async function verifyInTime(engine, inputs, ms) {
+    const out = new Array(inputs.length);
+    const all = engine.verifyMany(inputs, CONCURRENCY, (_done, _total, i, r) => (out[i] = r));
+    // a real timer, cancelled when the check finishes. an unref'd one lets node exit early if the check
+    // stalls with nothing else pending, and a hook that prints nothing reads as a pass
+    const timer = new AbortController();
+    try {
+        await Promise.race([all, sleep(ms, undefined, { signal: timer.signal }).catch(() => undefined)]);
+    }
+    finally {
+        timer.abort();
+    }
+    return out;
+}
+async function targets({ tool_name: tool = '', tool_input: args = {}, cwd }, home) {
     const dialect = SHELL_TOOLS[tool];
     if (dialect && typeof args.command === 'string') {
         const t = installTargets(args.command, dialect);
@@ -63,6 +204,10 @@ async function targets({ tool_name: tool = '', tool_input: args = {}, cwd }) {
         const { addedDependencies } = await import('./edits.js');
         return { kind: 'edit', inputs: await addedDependencies(tool, args) };
     }
+    if (tool === 'Skill') {
+        const folders = await skillFolders(args.skill, cwd, home);
+        return { kind: 'skill', inputs: folders.map((f) => `skill:${f}`), name: args.skill };
+    }
     return undefined;
 }
 function describe(v) {
@@ -75,9 +220,14 @@ const lines = (head, items, tail) => [head, ...items.map((i) => `- ${i}`), ...(t
 function decision(fields) {
     return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', ...fields } });
 }
-/** the decision to give when the hook itself crashed */
-export function failureOutput(message, opts) {
-    if (!opts.strict)
-        return undefined; // fail open: never break someone's session over our own bug
-    return decision({ permissionDecision: 'ask', permissionDecisionReason: `trueorigin could not check this (${message}). Allow only if you trust what it installs.` });
+/** the decision to give when the hook itself crashed. `event` is what it was answering */
+export function failureOutput(message, opts, event = 'PreToolUse') {
+    // fail open unless asked not to: never break someone's session over our own bug
+    if (!opts.policy || opts.policy === 'note')
+        return undefined;
+    const reason = `trueorigin could not check this (${message}).`;
+    if (event === 'PreToolUse')
+        return TOOL.ask(`${reason} Allow only if you trust what it installs.`);
+    // a typed command can't be put to the user, and stopping it over our own bug is only right for the strictest setting
+    return event === 'UserPromptExpansion' && opts.policy === 'official-only' ? stop(reason) : undefined;
 }
