@@ -14,23 +14,19 @@
 //        [--out skills-index.json] [--cache .cache/skill-index] [--previous yesterdays-skills-index.signed]
 //        [--proof-only] [--discover-only]
 
-import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join, posix } from 'node:path';
-import { parseArgs, promisify } from 'node:util';
+import { appendFile, readFile, writeFile } from 'node:fs/promises';
+import { parseArgs } from 'node:util';
 import { mapLimit } from '../dist/core/limit.js';
 import { INDEX_BUDGET, withinBudget } from '../dist/skills/budget.js';
-import { encodeSketch, folderDigest, lineSketch, sampleOf } from '../dist/skills/fingerprint.js';
-import { frontMatter } from '../dist/skills/frontmatter.js';
 import { badProblems, indexBad } from '../dist/skills/known-bad.js';
 import { INDEX_SCHEMA, plainName } from '../dist/skills/official.js';
 import { backed, lookAlikes, namesRepo, orgProof, ownersQuery, siteProof } from '../dist/skills/proof.js';
 import { openSigned } from '../dist/skills/signature.js';
 import { approved, onSite, sourceProblems } from '../dist/skills/sources.js';
+import { repoSkills } from './lib/skill-repo.mjs';
 import { AGENT, firstLine, readPage, retry, shown, suffixList } from './lib/web.mjs';
 
-const run = promisify(execFile);
 const { values: args } = parseArgs({
   options: {
     sources: { type: 'string', default: 'data/skills/verified-sources.json' },
@@ -46,9 +42,6 @@ const { values: args } = parseArgs({
   },
 });
 
-// enough history for any real skill; a folder changed more often than this keeps its newest versions
-const MAX_VERSIONS = 400;
-const REF = 'refs/trueorigin/head';
 // a plugin directory's listing. anthropic's is 200 KB
 const MAX_LISTING = 8 * 1024 * 1024;
 // repos fetched at the same time. git and the network do the work, so more than this mostly adds retries
@@ -88,7 +81,7 @@ const repos = [];
 
 // each repo has its own clone, so a few can be read at once
 const official = claims.filter((c) => c.ok);
-const read = await mapLimit(official, CLONES, ({ company, r }) => repoSkills(r, company));
+const read = await mapLimit(official, CLONES, ({ company, r }) => repoSkills(args.cache, r, company));
 for (const [i, { company, r, proof }] of official.entries()) {
   const { found, others } = read[i];
   repos.push({ source: { kind: 'company', company: company.company, repo: r.repo.toLowerCase(), state: r.state, proof, ...(others.length && { others }) }, found });
@@ -99,7 +92,7 @@ for (const [i, { company, r, proof }] of official.entries()) {
 const extra = await unclaimedRepos();
 const more = await mapLimit(extra, CLONES, async (e) => {
   try {
-    const { found } = await repoSkills({ repo: e.repo }, { company: e.company });
+    const { found } = await repoSkills(args.cache, { repo: e.repo }, { company: e.company });
     // said as each one finishes: a few hundred repos are most of an hour the first time
     console.error(`${e.repo}: ${found.length ? `${found.length} skills` : 'no skills'} (${e.kind})`);
     return found;
@@ -381,169 +374,6 @@ async function communityRepos(rule, claimed) {
   const all = [...found.values()].sort((a, b) => b.community.stars - a.community.stars);
   console.error(`community: ${all.length} repos with ${rule.min_stars}+ stars under ${rule.topics.join(', ')}, keeping ${Math.min(all.length, rule.max_repos)}`);
   return all.slice(0, rule.max_repos);
-}
-
-// ---- one repo
-
-async function repoSkills({ repo, marketplace }, company) {
-  const dir = join(args.cache, `${repo.replace('/', '__').toLowerCase()}.git`);
-  // GIT_NO_LAZY_FETCH: a missing blob is an error here, not a silent network round trip per file
-  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_LFS_SKIP_SMUDGE: '1', GIT_NO_LAZY_FETCH: '1' };
-  const git = async (gitArgs, input, encoding = 'utf8') => {
-    const opts = { maxBuffer: 512 * 1024 * 1024, timeout: 600_000, env, encoding };
-    if (input === undefined) return (await run('git', ['--git-dir', dir, ...gitArgs], opts)).stdout;
-    // execFile can't take stdin, so batch commands go through a child we write to
-    return new Promise((resolve, reject) => {
-      const child = execFile('git', ['--git-dir', dir, ...gitArgs], opts, (err, stdout) => (err ? reject(err) : resolve(stdout)));
-      child.stdin.end(input);
-    });
-  };
-  // blobs by id: no history to negotiate, so skip that round trip
-  const fetchBlobs = (ids) => retry(() => git(['-c', 'fetch.negotiationAlgorithm=noop', 'fetch', '-q', '--no-tags', '--no-write-fetch-head', 'origin', ...ids]));
-
-  if (!existsSync(dir)) {
-    await mkdir(dir, { recursive: true });
-    await git(['init', '-q', '--bare']);
-    await git(['config', 'remote.origin.url', `https://github.com/${repo}`]);
-    await git(['config', 'remote.origin.promisor', 'true']);
-    await git(['config', 'remote.origin.partialclonefilter', 'blob:none']);
-  }
-  await retry(() => git(['fetch', '-q', '--no-tags', '--filter=blob:none', 'origin', `+HEAD:${REF}`]));
-
-  // a company's own repo names the employee who wrote a plugin, so only a marketplace gets sorted by author
-  const others = marketplace ? await pluginsByOthers(git, fetchBlobs, repo, company) : [];
-  const theirs = (folder) => others.some(([dir]) => folder === dir || folder.startsWith(`${dir}/`));
-
-  const paths = (await git(['log', '--first-parent', '--format=', '--name-only', '--no-renames', REF, '--', ':(icase,glob)**/SKILL.md'])).split('\n');
-  const folders = [...new Set(paths.filter((p) => p && !/(?:^|\/)(?:node_modules|\.git)\//.test(p)).map((p) => (posix.dirname(p) === '.' ? '' : posix.dirname(p))))]
-    .filter((f) => !theirs(f))
-    .sort();
-
-  const out = [];
-  for (const folder of folders) {
-    const log = (await git(['log', '--first-parent', `-n${MAX_VERSIONS}`, '--format=%H %cs', REF, '--', folder || '.'])).trim().split('\n').filter(Boolean);
-    const commits = log.map((l) => l.split(' '));
-    const spec = (c) => (folder ? `${c}:${folder}` : `${c}^{tree}`);
-    const trees = (await git(['cat-file', '--batch-check'], [...commits.map(([c]) => spec(c)), spec(REF)].join('\n') + '\n')).trim().split('\n');
-    const live = trees.at(-1)?.split(' ')[1] === 'tree';
-
-    const seen = new Set();
-    const vs = [];
-    let latest;
-    for (const [i, [, date]] of commits.entries()) {
-      const [tree, type] = trees[i].split(' ');
-      if (type !== 'tree' || seen.has(tree)) continue;
-      seen.add(tree);
-      const blobs = await treeBlobs(git, tree);
-      const digest = folderDigest(blobs);
-      if (vs.some(([d]) => d === digest)) continue; // same files, only modes changed
-      vs.push([digest, date]);
-      latest ??= blobs;
-    }
-    if (!latest) continue;
-    const md = [...latest].find(([p]) => p.toLowerCase() === 'skill.md')?.[1];
-    out.push({ folder, live, vs, latest, md });
-  }
-
-  // the only file contents the index needs: each latest SKILL.md, fetched in a few batches
-  const texts = await readBlobs(git, fetchBlobs, out.map((s) => s.md).filter(Boolean));
-  const found = out.map(({ folder, live, vs, latest, md }) => {
-    const text = (md && texts.get(md)) ?? '';
-    const sketch = lineSketch(text);
-    return {
-      path: folder,
-      name: plainName(frontMatter(text).fields.get('name') ?? '') || plainName(posix.basename(folder)) || plainName(repo.split('/')[1]),
-      live,
-      versions: vs,
-      files: Object.fromEntries([...latest].map(([p, b]) => [p, b.slice(0, 16)]).sort(([a], [b]) => (a < b ? -1 : 1))),
-      lines: encodeSketch(sampleOf(sketch)),
-      count: sketch.length,
-    };
-  });
-  return { found, others };
-}
-
-/**
- * in a marketplace repo (openai/plugins ships stripe's, figma's, anyone's), the plugin folders whose
- * manifest doesn't name the company. every manifest the repo ever had counts, so a removed plugin's
- * old skills are left out too.
- */
-async function pluginsByOthers(git, fetchBlobs, repo, company) {
-  const raw = await git(['log', '--first-parent', '--format=', '--raw', '--no-abbrev', '--no-renames', '--diff-filter=AM', REF, '--', ':(glob)**/.*-plugin/plugin.json']);
-  const latest = new Map(); // manifest path -> newest blob, since the log is newest first
-  for (const line of raw.split('\n')) {
-    const tab = line.indexOf('\t');
-    if (!line.startsWith(':') || tab < 0) continue;
-    const path = line.slice(tab + 1);
-    if (!latest.has(path)) latest.set(path, line.slice(0, tab).split(' ')[3]);
-  }
-  const texts = await readBlobs(git, fetchBlobs, [...latest.values()]);
-  const others = new Map();
-  for (const [path, blob] of latest) {
-    const dir = posix.dirname(posix.dirname(path));
-    if (dir === '.' || others.has(dir)) continue; // the repo's own manifest describes the repo itself
-    let m;
-    try {
-      m = JSON.parse(texts.get(blob) ?? '');
-    } catch {
-      continue;
-    }
-    const by = authorElse(m, repo, company);
-    if (by) others.set(dir, by);
-  }
-  return [...others].sort(([a], [b]) => (a < b ? -1 : 1));
-}
-
-/** who wrote the plugin, unless the manifest names the company: by name, by its site, or by the repo's owner */
-function authorElse(m, repo, company) {
-  const a = typeof m?.author === 'string' ? { name: m.author } : (m?.author ?? {});
-  const names = [a.name, m?.interface?.developerName, typeof m?.publisher === 'string' ? m.publisher : m?.publisher?.name].filter((n) => typeof n === 'string' && n.trim());
-  const links = [a.url, typeof a.email === 'string' && a.email.includes('@') ? `https://${a.email.split('@').pop()}` : undefined].filter((u) => typeof u === 'string');
-  // in a marketplace, a plugin that doesn't say whose it is isn't vouched for either
-  if (!names.length && !links.length) return 'another author';
-
-  const owner = plainName(repo.split('/')[0]);
-  const ours = plainName(company.company);
-  const isUs = (n) => {
-    const p = plainName(n);
-    return p === owner || (p.length >= 3 && (p.includes(ours) || ours.includes(p)));
-  };
-  const ourLink = (u) => onSite(u, company.websites) || new RegExp(`^https://github\\.com/${owner}(?:/|$)`, 'i').test(u);
-  if (names.some(isUs) || links.some(ourLink)) return undefined;
-
-  return shown(names[0]) ?? 'another author';
-}
-
-/** blob id -> text. fetches what the partial clone doesn't have yet, 500 ids per request */
-async function readBlobs(git, fetchBlobs, ids) {
-  const unique = [...new Set(ids)];
-  if (!unique.length) return new Map();
-  const check = await git(['cat-file', '--batch-check'], `${unique.join('\n')}\n`);
-  const missing = check.split('\n').filter((l) => l.endsWith(' missing')).map((l) => l.split(' ')[0]);
-  for (let i = 0; i < missing.length; i += 500) await fetchBlobs(missing.slice(i, i + 500));
-
-  const out = new Map();
-  const buf = await git(['cat-file', '--batch'], `${unique.join('\n')}\n`, 'buffer');
-  for (let p = 0; p < buf.length; ) {
-    const nl = buf.indexOf(10, p);
-    const [id, type, size] = buf.subarray(p, nl).toString().split(' ');
-    if (type !== 'blob') throw new Error(`blob ${id} is ${type}`);
-    out.set(id, buf.subarray(nl + 1, nl + 1 + Number(size)).toString('utf8'));
-    p = nl + 1 + Number(size) + 1;
-  }
-  return out;
-}
-
-/** path -> blob id for every file under a tree. submodules are left out: github tarballs leave them out too */
-async function treeBlobs(git, tree) {
-  const blobs = new Map();
-  for (const row of (await git(['ls-tree', '-r', '-z', tree])).split('\0')) {
-    const tab = row.indexOf('\t');
-    if (tab < 0) continue;
-    const [, type, sha] = row.slice(0, tab).split(' ');
-    if (type === 'blob') blobs.set(row.slice(tab + 1), sha);
-  }
-  return blobs;
 }
 
 // ---- a company's own published list (/.well-known/agent-skills/index.json)
