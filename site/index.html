@@ -226,13 +226,15 @@ repo <b>axios/axios</b>     says  "I am package axios", not the look-alike
         <tbody>
           <tr><th scope="row">An official skill</th><td>It loads. Nothing is said.</td></tr>
           <tr><th scope="row">The files you allowed, unchanged</th><td>It loads, and the AI is told to treat its instructions as untrusted.</td></tr>
-          <tr><th scope="row">An update that only changes wording</th><td>It loads with the same note.</td></tr>
+          <tr><th scope="row">A company's newest version, published today</th><td>It loads as official. The company's own repo has exactly these files.</td></tr>
+          <tr><th scope="row">An update that only changes wording, and its repo has it too</th><td>It loads with the same note.</td></tr>
           <tr><th scope="row">An update that reaches further</th><td>You're asked first and told what is new: a script, a program it runs, a place it sends data.</td></tr>
+          <tr><th scope="row">A change the repo it came from doesn't have</th><td>You're asked, even if only the wording changed. It isn't what the publisher has now.</td></tr>
           <tr><th scope="row">A hidden or harmful part</th><td>Refused.</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="small">Replayed on public data: of 78 poisoned updates, 11 are refused and 58 ask you first. 9 load with only the note, and those are the ones still to close. Real updates to official skills ask about 3 times in 100.</p>
+    <p class="small">Replayed on public data with the default setting: of 78 poisoned updates, 11 are refused and 58 ask you first. 9 load with only the note. Those are plain instructions with no script or address to see, and they get through when the skill has no repo on record or the publisher's own repo carries them. Set <code>ask</code> to be asked about every change, or <code>official-only</code> to refuse them all. Real updates to official skills ask about 3 times in 100.</p>
 
     <h3>Accuracy of the content checks</h3>
     <p>Measured on two public datasets of labelled skills. Blocked is what the hook denies; flagged also counts warnings.</p>

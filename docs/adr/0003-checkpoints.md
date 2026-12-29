@@ -65,3 +65,19 @@ A malware scanner, an AI judge, a sandbox, or a trust score. Other tools do thos
 - The load-time and during-use checkpoints only exist where the agent has a hook for them. Today that is Claude Code. The hook is told a skill's name, not its folder, so the folder is found the way `scan --skills` finds it. A typed `/skill` goes through a different event than a skill the agent picks itself, and both need covering.
 - A skill's one-line description is in the agent's context from session start, before any hook runs. Only the instructions are gated. `scan --skills` covers the rest.
 - Progress is measured with an attack replay suite: one test per real attack, recreating its shape and showing which checkpoint stops it. The content benchmarks stay as a record of what the backstop rules catch, not as the headline number.
+
+## Added 2026-12-29: where a change came from
+
+The load check asked the user when an update let a skill reach something new. Replayed on 78 poisoned updates, 9 loaded with only the note, and 6 of those changed nothing but the instructions. Three ways to close that were on the table:
+
+- A list of phrases to look for. Rejected: on held-out data the content rules already block 0.4% of what they weren't written for.
+- An AI judging the change. Rejected by ADR-0001, and the text being judged is written to steer an AI.
+- Asking about every change. Kept as the `ask` setting, not the default: real skills change about 6.5 times a year and people stop reading prompts that are always fine.
+
+What was built is the question the rest of the tool asks, put to an update: who should have made this? The folder's record keeps the repo its skill was installed from. When its files change, that repo and the repo the index ties the skill to are checked the way an install is, and the fingerprints are compared.
+
+- A listed publisher's repo has the files: official, with nothing said. This also closes the day between a company's release and the nightly index.
+- An unlisted repo has them: the publisher's change. Judged by what it adds, as before.
+- No repo has them, or none could be asked: the user is asked, whatever the change adds.
+
+What it doesn't do: stop a publisher who poisons their own repo with plain instructions, or say anything about a skill with no repo on record. A copy one version behind its repo is asked about once. The 78-update replay can't score it, because those skills come as folders with no repo.

@@ -19,6 +19,7 @@ import { installTargets, type Dialect } from './commands.js';
 import { isManifest } from './manifest-names.js';
 import { commandTouchesRecord, pathTouchesRecord } from './record-guard.js';
 import { allowed, atLoad } from './skill-load.js';
+import type { Check } from './skill-source.js';
 
 export interface HookInput {
   hook_event_name?: string;
@@ -89,7 +90,12 @@ export async function claudeCodeHook(engine: () => TrueOrigin | Promise<TrueOrig
   const found = await (typed ? typedSkill(input, opts.home) : targets(input, opts.home));
   if (!found?.inputs.length) return undefined;
 
-  const results = await verifyInTime(await engine(), found.inputs, opts.deadlineMs ?? DEADLINE_MS);
+  // one deadline for everything this call looks up
+  const until = Date.now() + (opts.deadlineMs ?? DEADLINE_MS);
+  const checker = await engine();
+  const results = await verifyInTime(checker, found.inputs, until - Date.now());
+  // a changed skill is compared with the repo it came from, in whatever time is left (skill-source.ts)
+  const check: Check = async (input) => (until > Date.now() ? (await verifyInTime(checker, [input], until - Date.now()))[0] : undefined);
   const seals = found.inputs.some(isSkill) ? await openSeals(opts) : undefined;
   const denied = new Map<Denied, string[]>();
   const asked: string[] = [];
@@ -112,7 +118,7 @@ export async function claudeCodeHook(engine: () => TrueOrigin | Promise<TrueOrig
     if (r && !(r instanceof Error)) {
       if (stops(r)) deny(STOPPED[answerFor(r)] ?? 'fake', describe(r));
       else if (loading) {
-        const answer = await atLoad(r, { name: found.name!, folder: input.slice('skill:'.length), typed, ...(opts.policy && { policy: opts.policy }) }, seals!);
+        const answer = await atLoad(r, { name: found.name!, folder: input.slice('skill:'.length), typed, check, ...(opts.policy && { policy: opts.policy }) }, seals!);
         if (answer.say === 'refuse') deny('policy', answer.text);
         else if (answer.say !== 'nothing') (answer.say === 'ask' ? asked : noted).push(answer.text);
       } else if (!isOfficial(r.verdict)) {
