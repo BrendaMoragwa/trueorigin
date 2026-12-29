@@ -1,5 +1,12 @@
 node_modules/
 /dist/
 .test-build/
+.cache/
 *.log
 .env
+
+# built by scripts/build-plugin.mjs; the release workflow publishes it to the plugin branch
+plugin/dist/
+plugin/package.json
+plugin/LICENSE
+plugin/NOTICE

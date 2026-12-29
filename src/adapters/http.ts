@@ -117,6 +117,12 @@ export class FetchHttpClient implements HttpClient {
     return this.retrying(() => this.streamFollowing(new URL(url), maxBytes));
   }
 
+  /** a GET whose body is dropped unread: "is it there", without downloading a tarball to find out. not cached */
+  async status(url: string): Promise<number> {
+    const drop = async (res: Response) => void (await res.body?.cancel());
+    return (await this.retrying(() => this.fetchFollowing(new URL(url), drop))).status;
+  }
+
   private fetchRetrying(url: URL): Promise<HttpResult> {
     const read = async (res: Response) => (await readCapped(res, this.opts.maxBytes ?? 8 * 1024 * 1024)).toString('utf8');
     return this.retrying(() => this.fetchFollowing(url, read));

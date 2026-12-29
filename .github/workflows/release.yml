@@ -7,6 +7,15 @@ name: release
 # the release is only *staged*. it goes live once a maintainer approves it with 2fa
 # (`npm stage approve <id>`), so a hijacked workflow can't ship anything on its own.
 # https://docs.npmjs.com/trusted-publishers
+#
+# once that's staged, the claude code plugin is built from the same commit and pushed to the
+# plugin branch, which the marketplace (.claude-plugin/marketplace.json) points at. the build
+# output is not in git anywhere else, so there is one copy and it can't drift from the source.
+#
+# the plugin has no registry to stage it in, so its gate is the `plugin` environment: a maintainer
+# has to approve the job before it runs, and it can only run from a version tag. the job checks
+# that the gate is really there and stops if it isn't (github creates a missing environment with no
+# protection at all, without saying so).
 on:
   push:
     tags: ['v*']
@@ -38,16 +47,52 @@ jobs:
             echo "tag $GITHUB_REF_NAME doesn't match package.json ($version)"
             exit 1
           fi
-      # the directory installs plugin/ from the repo, so a release's copy must match its source
-      - name: committed plugin matches the build
-        run: |
-          npm run build:plugin
-          if [ -n "$(git status --porcelain -- plugin)" ]; then
-            git status --short -- plugin
-            echo "plugin/ is out of date: run npm run build:plugin and commit the result"
-            exit 1
-          fi
+      # built before the tests so test/plugin.test.ts checks the real output against the directory's rules
+      - run: npm run build:plugin
       # done explicitly rather than through prepublishOnly, so the tarball is always built
       - run: npm test
       - run: npm run build
       - run: npm stage publish --ignore-scripts
+
+  plugin:
+    needs: stage
+    runs-on: ubuntu-latest
+    environment: plugin
+    permissions:
+      contents: write
+    steps:
+      - name: the plugin environment asks a maintainer first
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gate="$(gh api "repos/${GITHUB_REPOSITORY}/environments/plugin" --jq '[.protection_rules[]?.type] | index("required_reviewers")')"
+          if [ "$gate" = "null" ] || [ -z "$gate" ]; then
+            echo "the plugin environment has no required reviewers, so nothing is published. add one under Settings > Environments > plugin"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npm run build:plugin
+      - name: publish to the plugin branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global user.name "release"
+          git config --global user.email "release@users.noreply.github.com"
+          git clone --quiet --depth 1 --branch plugin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$RUNNER_TEMP/out" \
+            || { git init --quiet -b plugin "$RUNNER_TEMP/out" && git -C "$RUNNER_TEMP/out" remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"; }
+          # the branch is the folder, nothing else: a file that left the plugin leaves the branch
+          find "$RUNNER_TEMP/out" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -R plugin/. "$RUNNER_TEMP/out/"
+          git -C "$RUNNER_TEMP/out" add -A
+          if git -C "$RUNNER_TEMP/out" diff --cached --quiet; then
+            echo "no changes"
+            exit 0
+          fi
+          git -C "$RUNNER_TEMP/out" commit --quiet -m "trueorigin plugin ${GITHUB_REF_NAME}, built from ${GITHUB_SHA::7}"
+          git -C "$RUNNER_TEMP/out" push --quiet origin plugin

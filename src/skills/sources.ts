@@ -34,9 +34,32 @@ export interface Company extends Approval {
   note?: string;
 }
 
+/** a public plugin directory: a json file in a repo whose entries point at other repos (docs/adr/0005) */
+export interface Directory {
+  repo: string;
+  /** path of the listing inside the repo */
+  file: string;
+}
+
+/** how the build finds community repos: GitHub topics, a floor on stars, and how many at most */
+export interface CommunityRule {
+  topics: string[];
+  min_stars: number;
+  max_repos: number;
+}
+
+export interface SourceList {
+  about: string;
+  entries: Company[];
+  directories?: Directory[];
+  community?: CommunityRule;
+}
+
 const DOMAIN = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
 const REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const TOPIC = /^[a-z0-9][a-z0-9-]{0,49}$/;
+const LISTING = /^(?:[\w.-]+\/)*[\w.-]+\.json$/;
 
 /** https, and the host is one of the company's own sites or below one */
 export function onSite(link: unknown, websites: readonly string[]): boolean {
@@ -44,6 +67,15 @@ export function onSite(link: unknown, websites: readonly string[]): boolean {
   try {
     const host = new URL(link).hostname.toLowerCase();
     return websites.some((w) => host === w || host.endsWith(`.${w}`));
+  } catch {
+    return false;
+  }
+}
+
+/** a page on GitHub itself. anyone can write one, GitHub's own organization included, so it speaks for no company */
+export function onCodeHost(link: string): boolean {
+  try {
+    return /^(?:www\.)?github\.com$/.test(new URL(link).hostname.toLowerCase());
   } catch {
     return false;
   }
@@ -76,10 +108,31 @@ export function sourceProblems(json: unknown): string[] {
       else repos.add(r.repo.toLowerCase());
       if (r.state !== 'current' && r.state !== 'retired') bad(`${what}: "state" must be current or retired`);
       if (!onSite(r.proof, sites)) bad(`${what}: "proof" must be a page on the company's own website`);
+      else if (onCodeHost(r.proof)) bad(`${what}: "proof" can't be a page on GitHub itself, where anyone can write one`);
+      // a page that repeats its own address back would name whatever repo the address names
+      else if (new URL(r.proof).search) bad(`${what}: "proof" can't have a query string`);
       if (r.marketplace !== undefined && typeof r.marketplace !== 'boolean') bad(`${what}: "marketplace" must be true or false`);
       approvalProblems(r, (why) => bad(`${what}: ${why}`));
     }
     if (e.index && !onSite(e.index.url, sites)) bad('index: "url" must be on the company\'s own website');
+  }
+  const { directories, community } = json as Partial<SourceList>;
+  if (directories !== undefined) {
+    if (!Array.isArray(directories)) problems.push('"directories" must be a list');
+    else {
+      for (const d of directories as Partial<Directory>[]) {
+        const what = `directories: ${String(d?.repo)}`;
+        // a directory can be a company's own repo too (anthropic's marketplace is anthropic's). the build reads it once as each
+        if (!REPO.test(String(d?.repo))) problems.push(`${what}: "repo" must look like owner/name`);
+        if (!LISTING.test(String(d?.file)) || d!.file!.split('/').includes('..')) problems.push(`${what}: "file" must be a json file path inside the repo`);
+      }
+    }
+  }
+  if (community !== undefined) {
+    const c = community as Partial<CommunityRule>;
+    if (!Array.isArray(c?.topics) || !c.topics.length || !c.topics.every((t) => typeof t === 'string' && TOPIC.test(t))) problems.push('community: "topics" must be a list of GitHub topics');
+    if (!Number.isInteger(c?.min_stars) || c!.min_stars! < 1) problems.push('community: "min_stars" must be a whole number of 1 or more');
+    if (!Number.isInteger(c?.max_repos) || c!.max_repos! < 1 || c!.max_repos! > 1000) problems.push('community: "max_repos" must be between 1 and 1000');
   }
   return problems;
 }

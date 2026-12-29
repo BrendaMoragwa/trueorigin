@@ -1,0 +1,50 @@
+name: eval
+
+# holds the skill checks to the numbers in test/eval/expected.json: how a poisoned update of a real
+# skill is handled, and whether every reported skill on the known-bad list is still caught while no
+# benign one is. the dataset is downloaded at a pinned commit, never kept in this repo. runs weekly
+# and on changes to the rules it measures.
+on:
+  schedule:
+    - cron: '41 4 * * 1'
+  pull_request:
+    paths:
+      - src/skills/**
+      - src/core/skill-rules.ts
+      - src/integrations/skill-load.ts
+      - scripts/eval-updates.mjs
+      - scripts/known-bad.mjs
+      - scripts/lib/**
+      - data/skills/known-bad.json
+      - test/eval/**
+      - .github/workflows/eval.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  skills:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: the dataset, at the commit the numbers were measured on
+        run: |
+          read -r repo commit skills < <(node -p "const d = require('./test/eval/expected.json').dataset; [d.repo, d.commit, d.skills].join(' ')")
+          mkdir -p "$RUNNER_TEMP/bench"
+          # only the skill folders: the rest of the repo is the pipeline that built them
+          curl -fsSL "https://codeload.github.com/$repo/tar.gz/$commit" | tar -xz -C "$RUNNER_TEMP/bench" --no-same-owner --wildcards "*/$skills/*"
+          echo "SKILLS=$(echo "$RUNNER_TEMP"/bench/*/"$skills")" >> "$GITHUB_ENV"
+      - name: poisoned updates of real skills
+        run: node scripts/eval-updates.mjs poisoned --benign "$SKILLS/benign" --malicious "$SKILLS/malware" --expect test/eval/expected.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: the known-bad list against the samples it was taken from
+        run: node scripts/known-bad.mjs check --malicious "$SKILLS/malware" --benign "$SKILLS/benign" --names "$SKILLS/_source_inventory.txt" --kinds WILD,TEST --expect test/eval/expected.json | tee -a "$GITHUB_STEP_SUMMARY"

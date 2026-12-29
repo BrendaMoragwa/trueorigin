@@ -25,7 +25,7 @@ const TOOL = {
   description:
     'Checks whether packages, GitHub repos, websites or agent skills are the official source, before you install, add, clone or download from them. ' +
     'Catches typosquats, made-up package names and domains, made-up versions, forks, copies and look-alike sites, and says what the real one is. ' +
-    'Accepts npm names (axios, @scope/pkg@1.2.3), pypi:name==version, cargo:name@version, nuget:Name@version, maven:group:artifact@version, GitHub URLs, other https:// URLs, and skill:owner/repo#skill-name.',
+    'Accepts npm names (axios, @scope/pkg@1.2.3), pypi:name==version, cargo:name@version, nuget:Name@version, maven:group:artifact@version, GitHub URLs, other https:// URLs, skill:owner/repo#skill-name, and plugin:owner/repo for a Claude Code plugin marketplace.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -51,7 +51,7 @@ const SCAN_TOOL = {
   title: 'Scan project dependencies',
   description:
     'Checks every dependency a project lists (package.json, requirements*.txt, pyproject.toml, Cargo.toml, .csproj, pom.xml, build.gradle) ' +
-    'and reports the ones that are not official sources. Only dependency files are read.',
+    'and every MCP server its configs set up (.mcp.json, .cursor/mcp.json, .vscode/mcp.json), and reports the ones that are not official sources. Only those files are read.',
   inputSchema: {
     type: 'object',
     properties: {

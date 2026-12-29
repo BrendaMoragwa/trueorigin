@@ -42,8 +42,9 @@ export function parseSubject(raw: string): Subject {
 
   if (input.startsWith('pkg:')) return fromPurl(input);
   // before the github check: a skill can be given as a github url
-  const skill = /^skill:(.+)$/i.exec(input);
-  if (skill) return fromSkill(skill[1]!.trim(), input);
+  const skill = /^(skill|plugin):(.+)$/i.exec(input);
+  // a plugin marketplace is a repo of skills (and hooks and servers), read the same way
+  if (skill) return { ...fromSkill(skill[2]!.trim(), input), ...(skill[1]!.toLowerCase() === 'plugin' && { plugins: true }) };
 
   if (/github\.com[:/]/i.test(input) || input.startsWith('github:')) {
     const repo = parseRepoUrl(input);
@@ -62,7 +63,7 @@ export function parseSubject(raw: string): Subject {
 
   const prefix = /^([a-z]+):(.+)$/i.exec(input);
   const eco = prefix && PREFIX[prefix[1]!.toLowerCase()];
-  if (prefix && !eco) throw new InputError(`Unknown ecosystem "${prefix[1]}". Use npm:, pypi:, cargo:, nuget:, maven:, site: or skill:`);
+  if (prefix && !eco) throw new InputError(`Unknown ecosystem "${prefix[1]}". Use npm:, pypi:, cargo:, nuget:, maven:, site:, skill: or plugin:`);
   return fromSpec(eco ?? 'npm', eco ? prefix[2]! : input, input);
 }
 

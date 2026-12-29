@@ -2,7 +2,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { delimiter, dirname, extname, join } from 'node:path';
 import type { TrueOrigin } from '../core/engine.js';
-import { actionFor, unreviewable, type Mode } from '../core/policy.js';
+import { actionFor, unconfirmedSkills, unreviewable, type Mode } from '../core/policy.js';
+import { displayPurl } from '../core/purl.js';
 import { commandTargets, pinSkillInstall, toolName } from '../integrations/commands.js';
 import { installInputs } from '../integrations/manifests.js';
 import { c, formatVerdict } from './format.js';
@@ -17,6 +18,8 @@ export interface InstallReview {
   lines: string[];
   /** commits the skills were checked at */
   commits: string[];
+  /** skills going in that nobody could confirm, with what was checked to get each fingerprint */
+  unconfirmed: { digest: string; name: string; from: string }[];
 }
 
 /** `trueorigin pip install requests` & co: check what would be installed, then run the command as normal */
@@ -25,6 +28,7 @@ export async function guardInstall(engine: TrueOrigin, argv: string[], mode: Mod
   if (review) {
     process.stderr.write(`${review.lines.join('\n')}\n`);
     if (review.blocked) return 1;
+    await seal(review.unconfirmed);
   }
   // install the commit that was read, not whatever the branch points at a moment later
   const [commit, ...other] = review?.commits ?? [];
@@ -46,11 +50,12 @@ export async function reviewInstall(engine: TrueOrigin, argv: readonly string[],
   let unchecked = 0;
   let unreviewed = 0;
   const commits = new Set<string>();
+  const unconfirmed: InstallReview['unconfirmed'] = [];
   for (const [i, r] of results.entries()) {
     if (!(r instanceof Error) && r.commit) commits.add(r.commit);
     if (r instanceof Error) {
       // a skill can be made too big to check on purpose: one we couldn't read isn't installed
-      if (inputs[i]!.startsWith('skill:')) {
+      if (/^(?:skill|plugin):/.test(inputs[i]!)) {
         unchecked++;
         lines.push(`${c.red('stop')}  ${inputs[i]}: could not check it (${r.message})`);
       } else {
@@ -60,7 +65,11 @@ export async function reviewInstall(engine: TrueOrigin, argv: readonly string[],
       continue;
     }
     const action = actionFor(r, mode);
-    if (action === 'allow') continue;
+    if (action !== 'block') for (const s of unconfirmedSkills(r)) unconfirmed.push({ ...s, from: displayPurl(r.subject) });
+    if (action === 'allow') {
+      if (r.caution) lines.push(`${c.yellow('note')}  ${displayPurl(r.subject)}: ${r.caution}`);
+      continue;
+    }
     if (action === 'warn') flagged++;
     else if (unreviewable(r)) unreviewed++;
     else blocked++;
@@ -73,7 +82,15 @@ export async function reviewInstall(engine: TrueOrigin, argv: readonly string[],
   if (unreviewed) lines.push(c.red(`Stopped before running ${argv[0]}: a skill is only installed once it has been read, with nothing hidden or harmful in it. Run \`trueorigin check <name>\` for details.`));
   else if (unchecked) lines.push(c.red(`Stopped before running ${argv[0]}: a skill could not be checked. Try again later, or run ${argv[0]} yourself if you trust it.`));
   else if (blocked) lines.push(c.red(`Stopped before running ${argv[0]}. Run \`trueorigin check <name>\` for details, or retry without --block.`));
-  return { checked: inputs.length, blocked, flagged, lines, commits: [...commits] };
+  return { checked: inputs.length, blocked, flagged, lines, commits: [...commits], unconfirmed };
+}
+
+/** so the hook can tell, when the agent loads one of these later, that it's still the files checked here */
+async function seal(skills: InstallReview['unconfirmed']): Promise<void> {
+  if (!skills.length) return;
+  const seals = await (await import('../skills/seals.js')).Seals.open();
+  for (const s of skills) seals.add(s.digest, s.from, s.name);
+  await seals.save();
 }
 
 function run(argv: readonly string[]): Promise<number> {

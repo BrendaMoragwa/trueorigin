@@ -1,7 +1,7 @@
 // website checks: the domain has to be one the official project lists, and look-alikes of it get caught
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { mixesScripts, readsAsLatin, siteNames, skeleton, SuffixList } from '../src/core/domain.js';
+import { mixesScripts, readsAsLatin, siteNames, skeleton, subdomainNames, SuffixList } from '../src/core/domain.js';
 import { decideSite } from '../src/core/site-rules.js';
 import { parseSubject } from '../src/core/subject.js';
 import type { SiteFacts, SiteProject } from '../src/core/types.js';
@@ -38,6 +38,14 @@ describe('site names', () => {
     assert.ok(siteNames('rustlang').includes('rust'));
     assert.ok(siteNames('getpytorch').includes('pytorch'));
     assert.deepEqual(siteNames('pytorch'), ['pytorch']);
+  });
+
+  it('reads project names out of subdomains, but not out of labels that only name a service', () => {
+    assert.deepEqual(subdomainNames('flask.palletsprojects.com', 'palletsprojects.com'), ['flask']);
+    assert.deepEqual(subdomainNames('paypal.com.evil.net', 'evil.net'), ['com', 'paypal']);
+    // where a company serves its mcp endpoint. it is not a site named after the "mcp" package
+    assert.deepEqual(subdomainNames('mcp.notion.com', 'notion.com'), []);
+    assert.deepEqual(subdomainNames('api.mcp.example.com', 'example.com'), []);
   });
 
   it("reads other alphabets' look-alike letters as latin, from unicode's own table", () => {

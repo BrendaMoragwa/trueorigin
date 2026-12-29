@@ -54,6 +54,7 @@ trueorigin check -q axios                    # just the answer
 trueorigin check -d axios                    # also the detailed level
 trueorigin check axios lodash zod --json
 trueorigin check "skill:anthropics/skills#pdf"
+trueorigin check plugin:anthropics/claude-plugins-official   # a Claude Code plugin marketplace
 
 # every dependency this folder's project files list
 trueorigin scan
@@ -92,9 +93,9 @@ OFFICIAL  9 dependencies
 11 checked: 9 official, 0 can't confirm, 1 not official, 1 don't exist
 ```
 
-It reads package.json, requirements*.txt, pyproject.toml, Cargo.toml, `*.csproj`, packages.config, Directory.Packages.props, pom.xml, build.gradle(.kts) and gradle/libs.versions.toml, and nothing else. With `--lockfile` it also reads package-lock.json, yarn.lock, pnpm-lock.yaml, bun.lock, Cargo.lock, poetry.lock, uv.lock, Pipfile.lock, packages.lock.json and gradle.lockfile. Those list every transitive package, so a big app can mean a thousand checks: ripgrep's 54 crates take about 3 seconds, a 77-package poetry.lock about 4. Packages from private registries, local paths and workspaces are skipped.
+It reads package.json, requirements*.txt, pyproject.toml, Cargo.toml, `*.csproj`, packages.config, Directory.Packages.props, pom.xml, build.gradle(.kts) and gradle/libs.versions.toml, plus the MCP server configs `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json` and `claude_desktop_config.json`, and nothing else. An MCP server is checked by what it runs (the package behind `npx -y @scope/server` or `uvx name`) or the site it's served from; one run from a local file or a docker image is left alone. With `--lockfile` it also reads package-lock.json, yarn.lock, pnpm-lock.yaml, bun.lock, Cargo.lock, poetry.lock, uv.lock, Pipfile.lock, packages.lock.json and gradle.lockfile. Those list every transitive package, so a big app can mean a thousand checks: ripgrep's 54 crates take about 3 seconds, a 77-package poetry.lock about 4. Packages from private registries, local paths and workspaces are skipped.
 
-The install wrapper knows npm, pnpm, yarn, bun, npx, pip, `python -m pip`, uv, poetry, pdm, pipx, cargo, dotnet, nuget, git, gh and the skills CLI. It checks the packages the command names (or the package.json / `-r` files it would read), and anything that installs nothing, like `npm run build` or `pip list`, runs straight through. Without `--block` it prints the problems and the install still runs; with it, nothing runs if any package isn't official or doesn't exist. Skills are stricter: one that couldn't be read, or has a hidden or harmful part, stops the install with or without `--block`:
+The install wrapper knows npm, pnpm, yarn, bun, npx, pip, `python -m pip`, uv, poetry, pdm, pipx, cargo, dotnet, nuget, git, gh, the skills CLI, and Claude Code's own `claude mcp add` and `claude plugin marketplace add`. It checks the packages the command names (or the package.json / `-r` files it would read), and anything that installs nothing, like `npm run build` or `pip list`, runs straight through. Without `--block` it prints the problems and the install still runs; with it, nothing runs if any package isn't official or doesn't exist. Skills are stricter: one that couldn't be read, or has a hidden or harmful part, stops the install with or without `--block`:
 
 ```
 $ trueorigin --block pip install reqeusts
@@ -106,7 +107,7 @@ trueorigin: 0 ok, 0 warning(s), 1 blocked
 Stopped before running pip. Run `trueorigin check <name>` for details, or retry without --block.
 ```
 
-Set `GITHUB_TOKEN` if you check a lot of GitHub repos or websites, since the unauthenticated API limit is 60 requests/hour. `TRUEORIGIN_MODE=block` makes `--block` the default.
+Set `GITHUB_TOKEN` if you check a lot of GitHub repos or websites, since the unauthenticated API limit is 60 requests/hour. Package and skill checks don't use that API. When the limit is hit during a repo check, trueorigin still asks the sources that have no limit (does the repo exist, which package names it as its source, does it have signed builds, is its name the name of a popular package that lives elsewhere) and the answer is CAN'T CONFIRM with a line saying what couldn't be checked: whether it's a fork, when it was created and who owns it. `TRUEORIGIN_MODE=block` makes `--block` the default.
 
 ## Websites
 
@@ -186,11 +187,13 @@ Ways to name a skill:
 
 ### How a skill is judged
 
-1. **The list of official skills.** [data/skills/verified-sources.json](data/skills/verified-sources.json) names companies and the repos where their skills live. Nobody has to sign off on an entry. Every night a GitHub Action checks each one two ways: the proof page on the company's own website still names the repo, and the repo's owner is a GitHub organization that has verified it controls the company's domain. Both hold and the repo is official. One holds and it's official with one-way proof, which the result says. Neither, and it's left out. The same job fingerprints every skill in those repos each night, current and earlier versions, and publishes the result, signed, to the `skill-index` branch. trueorigin refuses an index that doesn't carry its signature.
-2. **The download.** The skill's repo comes from `codeload.github.com` as one archive, so no GitHub API calls and no rate limit. It's read in memory, never saved and never run.
-3. **Who made it.** Each skill's files are compared with the fingerprints. A skill with the same files as a version the company published is OFFICIAL. One that's close to an official skill but changed is NOT OFFICIAL, with a link to the real one. A skill that claims a company's name but matches nothing they published is NOT OFFICIAL too. Anything else is from a publisher trueorigin can't place: CAN'T CONFIRM, which doesn't mean it's fake.
-4. **What's inside.** A skill from anyone not on the list is read for code nobody could see when reviewing it, and for things that harm you. Either one makes it BLOCKED. That's a different answer from NOT OFFICIAL on purpose. NOT OFFICIAL is about who made it: a fake of a known skill. BLOCKED is about the skill itself, whoever made it.
-5. **What couldn't be read.** A skill on a host other than GitHub, in a repo too big to download, or one that didn't fit in memory is NOT CHECKED. Nothing is known about it, and that's never treated as fine: the hook and the install wrapper both stop.
+1. **The list of official skills.** [data/skills/verified-sources.json](data/skills/verified-sources.json) names companies and the repos where their skills live. Nobody has to sign off on an entry. Every night a GitHub Action checks each one two ways: the proof page on the company's own website still names the repo, and the repo's owner is a GitHub organization that has verified it controls the company's domain. Both hold and the repo is official. One holds and it's official with one-way proof, which the result says. Neither, and it's left out. The same job fingerprints every skill in those repos each night, current and earlier versions, and publishes the result, signed, to the `skill-index` branch. trueorigin refuses an index that doesn't carry its signature. New companies are found the same way they are checked: [scripts/find-skill-sources.mjs](scripts/find-skill-sources.mjs) reads public pages that mention skill repos ([data/skills/leads.json](data/skills/leads.json)), runs both checks on every repo, and offers only the ones that pass both. Being mentioned on one of those pages counts for nothing by itself.
+2. **Two more kinds of source** go into the same index without a claim on the list ([ADR-0005](docs/adr/0005-source-tiers.md)). The repos that Anthropic's Claude Code plugin directory points at count as one-way proof: a skill from one is OFFICIAL, and the result names the directory. The 200 most starred skill repos under the `agent-skills`, `claude-skills` and `claude-code-skills` topics are indexed too, as community repos. Nobody vouches for those, so a skill from one is still CAN'T CONFIRM, but the answer names the repo with its age and star count, and a changed copy of its skill in some other repo is caught.
+3. **The download.** The skill's repo comes from `codeload.github.com` as one archive, so no GitHub API calls and no rate limit. It's read in memory, never saved and never run.
+4. **Who made it.** Each skill's files are compared with the fingerprints. A skill with the same files as a version the publisher published is OFFICIAL (or, for a community repo, named). One that's close to a known skill but changed is NOT OFFICIAL, with a link to the real one; for a community skill that only holds when its home repo has 1,000 stars or more, since below that a changed copy is as likely a fork. A skill that claims a company's name but matches nothing they published is NOT OFFICIAL too. Anything else is from a publisher trueorigin can't place: CAN'T CONFIRM, which doesn't mean it's fake.
+5. **Reported skills.** [data/skills/known-bad.json](data/skills/known-bad.json) holds the fingerprints of skills that public datasets have reported as malicious: a digest per sample and the hash of each file that is the sample's own, never the sample itself. A skill that matches one, by folder or by a single file, is BLOCKED whoever published it and however it was renamed, and the answer names the sample and the dataset. [scripts/known-bad.mjs](scripts/known-bad.mjs) maintains the list.
+6. **What's inside.** A skill from anyone not on the company list is read for code nobody could see when reviewing it, and for things that harm you. Either one makes it BLOCKED. That's a different answer from NOT OFFICIAL on purpose. NOT OFFICIAL is about who made it: a fake of a known skill. BLOCKED is about the skill itself, whoever made it.
+7. **What couldn't be read.** A skill on a host other than GitHub, in a repo too big to download, or one that didn't fit in memory is NOT CHECKED. Nothing is known about it, and that's never treated as fine: the hook and the install wrapper both stop.
 
 What counts as hidden: compiled programs, scripts stored so they can't be read, code packed inside scrambled text and unpacked at run time, encoded PowerShell commands, names split into pieces to hide what gets loaded, code loaded from a file that isn't named like code, scripts that rewrite themselves, and text in characters you can't see.
 
@@ -202,7 +205,7 @@ The answer never quotes the skill. A skill's text may be written to steer an AI,
 
 A few details:
 
-- A skill from a company on the list stays OFFICIAL even when something in it would be flagged. That's shown as a warning. Official means it's theirs, not that it's safe.
+- A skill from a company on the list stays OFFICIAL even when something in it would be flagged. That's shown as a warning. Official means it's theirs, not that it's safe. A skill from a directory-listed or community repo doesn't get that: hidden or harmful contents block it like anyone else's. A match with a reported skill blocks it from anywhere, a company included.
 - A changed copy in a folder on disk is CAN'T CONFIRM with a warning, not NOT OFFICIAL. Apps sync their own skills to disk, and people edit the ones they use. Hidden or harmful code in a folder still makes it BLOCKED.
 - Every skill in a repo is checked, however many there are. The archive is read as it streams in, up to 512 MB compressed, and up to 200 MB of files are held in memory. In a repo bigger than that, the skills that didn't fit are NOT CHECKED and the answer says how many. Name one with `#name` and only its files are kept, so it gets read. If GitHub sends nothing for 30 seconds, or the download takes over 5 minutes, the check stops and says why.
 - When the install wrapper checks a skill from GitHub, it installs the exact commit it checked, so a push in between can't swap the files.
@@ -221,6 +224,8 @@ The content rules were measured on two public datasets of labelled skills. Neith
 The rules were written against the MaliciousSkillBench training split and the official skills, and the test split was scored once at the end. Its low numbers are the honest ones. Fixed rules catch tricks they were written for, and a set of attacks from different sources gets mostly past them. Keeping the false alarm rate at zero was the priority: a checker that blocks real skills gets turned off.
 
 So treat the content checks as a backstop. The strong signal is the origin: a skill that matches what a company published, or a copy of one that's been changed.
+
+These numbers are held in CI, not just quoted. [test/eval/expected.json](test/eval/expected.json) pins the dataset commit and the floors and ceilings, and the `eval` workflow downloads the dataset weekly, and on any change to the rules, and fails if a number moves the wrong way: the poisoned-update replay from the next section, and the known-bad list, where every reported sample has to match and no benign skill may.
 
 ## With AI coding agents
 
@@ -243,11 +248,11 @@ From Claude Code in a terminal:
 
 From a shell, the same thing is `claude plugin install trueorigin --marketplace BrendaMoragwa/trueorigin`. Claude Code older than 2.1.275 needs the marketplace added first: `/plugin marketplace add BrendaMoragwa/trueorigin`, then `/plugin install trueorigin@trueorigin`.
 
-The plugin runs the same code as the npm package, built from the same release into the repo's `plugin/` folder, so Node 20 or newer has to be on your PATH. What it reads, sends and keeps is listed in [plugin/README.md](plugin/README.md) and [PRIVACY.md](PRIVACY.md). The setting can be changed later in Manage plugins or with `/plugin configure trueorigin@trueorigin`. If you only want one of the two parts, or use a different agent, see the sections below.
+The plugin runs the same code as the npm package. Each release builds it and publishes it to the repo's `plugin` branch, which is what the marketplace installs, so Node 20 or newer has to be on your PATH. What it reads, sends and keeps is listed in [plugin/README.md](plugin/README.md) and [PRIVACY.md](PRIVACY.md). The setting can be changed later in Manage plugins or with `/plugin configure trueorigin@trueorigin`. If you only want one of the two parts, or use a different agent, see the sections below.
 
 ### Claude Code hook
 
-Checks every install or clone Claude Code is about to run (`npm`, `pnpm`, `yarn`, `bun`, `npx`, `pip` including `-r requirements.txt`, `uv`, `poetry`, `cargo`, `dotnet`, `git clone`, `gh repo clone`), skill installs (`npx skills add`, `gh skill install`, a `git clone` into a skills folder), plus install scripts piped into a shell (`curl -fsSL https://... | sh`, `irm https://... | iex`), and blocks fakes before they run. It also checks edits to dependency files (`package.json`, `requirements*.txt`, `pyproject.toml`, `Cargo.toml`, `.csproj`, `pom.xml`, `build.gradle`), so a fake package can't be written into one in the first place. Only the dependencies an edit adds are checked. Claude gets told what the real package is and usually fixes the command or the edit itself.
+Checks every install or clone Claude Code is about to run (`npm`, `pnpm`, `yarn`, `bun`, `npx`, `pip` including `-r requirements.txt`, `uv`, `poetry`, `cargo`, `dotnet`, `git clone`, `gh repo clone`), skill installs (`npx skills add`, `gh skill install`, a `git clone` into a skills folder), MCP servers and plugin marketplaces added through Claude Code's own CLI (`claude mcp add`, `claude mcp add-json`, `claude plugin marketplace add`), plus install scripts piped into a shell (`curl -fsSL https://... | sh`, `irm https://... | iex`), and blocks fakes before they run. It also checks edits to dependency files (`package.json`, `requirements*.txt`, `pyproject.toml`, `Cargo.toml`, `.csproj`, `pom.xml`, `build.gradle`) and MCP configs (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`), so a fake package or server can't be written into one in the first place. Only the dependencies an edit adds are checked. Claude gets told what the real package is and usually fixes the command or the edit itself. And each time a skill that is already on your machine is used, the hook reads the skill's folder again, so one that changed after it was installed doesn't slip by (see [When a skill loads](#when-a-skill-loads)).
 
 Add this to `~/.claude/settings.json` (all projects) or `.claude/settings.json` (one project):
 
@@ -256,8 +261,19 @@ Add this to `~/.claude/settings.json` (all projects) or `.claude/settings.json` 
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit",
+        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|Skill",
         "hooks": [{ "type": "command", "command": "trueorigin hook claude-code", "timeout": 60 }]
+      }
+    ],
+    "UserPromptExpansion": [
+      {
+        "hooks": [{ "type": "command", "command": "trueorigin hook claude-code", "timeout": 60 }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Skill",
+        "hooks": [{ "type": "command", "command": "trueorigin hook claude-code", "timeout": 10 }]
       }
     ]
   }
@@ -266,7 +282,7 @@ Add this to `~/.claude/settings.json` (all projects) or `.claude/settings.json` 
 
 Claude Code stops a hook after 60 seconds, so trueorigin gives up at 50 and answers with what it has. Most checks take a few seconds. A very large skill repo on a slow day can run past that, and then the install is refused. Running the same command with `trueorigin` in front of it checks with no time limit.
 
-Keep `PowerShell` in the matcher: on Windows, Claude Code usually runs commands through its PowerShell tool rather than Bash. `Write|Edit|MultiEdit` are the file edits.
+Keep `PowerShell` in the matcher: on Windows, Claude Code usually runs commands through its PowerShell tool rather than Bash. `Write|Edit|MultiEdit` are the file edits, and `Skill` is Claude loading a skill. `UserPromptExpansion` is you typing a skill as `/name`, which never goes through the Skill tool. The `PostToolUse` entry does one thing: it tells trueorigin that a skill it asked you about did load, which is how it knows you said yes.
 
 What it does:
 
@@ -274,6 +290,9 @@ What it does:
 - a skill that's blocked or not checked: denied, with what was found in it or why it couldn't be read
 - a skill from a publisher it can't confirm: you're asked first, and the prompt says what was found inside
 - anything else it can't confirm: it goes ahead, with a note for Claude
+- an official package whose version came out in the last 7 days: nothing. The hook stays silent, and the note about new versions is only printed by the command line (see [How it works](#how-it-works)). A fresh version with no signed build, from a project whose settled versions had one, is CAN'T CONFIRM, so it goes ahead with a note like anything else that can't be confirmed
+- a plugin marketplace nobody vouches for (`claude plugin marketplace add`, or `claude plugin install ... --marketplace`): you're asked first, like a skill. Its skills are read; what its plugins' hooks and MCP servers do is not
+- a command or an edit that touches trueorigin's own record of checked skills (`seals.json` and `seals.key`, see below): denied, whatever else the command does. That holds however the path is written: behind `~` or a variable, relative to a `cd`, or through a wildcard
 - if trueorigin itself can't check (offline, rate limited): it goes ahead, with a note for Claude. A skill is the exception: one that couldn't be checked is denied, because a skill can be made too big or slow to check on purpose
 - everything else, including commands that don't install anything and edits to other files: no output, so your normal permission settings apply. The hook never approves anything on its own.
 
@@ -287,6 +306,56 @@ What it does:
 | `official-only` | denied | denied |
 
 Asking means Claude Code shows its usual permission prompt, with the reason. Skills ask by default because a skill is a set of instructions the agent will follow, and installing one is rare. Packages don't, because a package nobody can confirm describes most small packages on npm.
+
+#### When a skill loads
+
+A skill is checked when it's installed, but it sits on disk for months after that, and anything that can write to the folder can change what it tells the agent to do. So the hook looks again each time the skill is about to be used, whether Claude picks it or you type `/name`. It reads the folder as it is right now and compares it with what it knows:
+
+| the skill | what happens |
+|---|---|
+| has a hidden or harmful part, is a fake, or can't be read | it doesn't load |
+| matches a version its company published | it loads, and nothing is said |
+| passed trueorigin's check when it was installed, and its files are the same | it loads, with a short note telling Claude to treat its instructions as untrusted |
+| changed, and the change lets it reach something new | you're asked, and shown what's new |
+| changed in wording only | it loads, and Claude is told which files changed |
+| got onto the machine some other way, with nothing wrong found in it | it loads, and nothing is said |
+| couldn't be checked at all | you're asked |
+
+**What "reach something new" means.** A change isn't asked about just for being a change. For every skill it has checked, trueorigin keeps a list of what the skill can get to: the scripts it ships, the libraries those scripts load, the web addresses it names, what its commands install, and whether a script talks to the network, runs other programs or mentions where passwords and keys are kept. When the files change, the new list is compared with the old one. You're asked when the update adds a script, a library, a warning from the content rules, or an address or install inside a script. The prompt names them:
+
+```
+trueorigin needs your say on this skill:
+- notes-kit: Its files changed since trueorigin last checked it: 1 added (scripts/sync.py).
+  New in this version: it has a new script (scripts/sync.py); a script loads a library it
+  didn't before (socket, scripts/sync.py line 1); a script now talks to the network
+  (scripts/sync.py line 3). Can't confirm who made this skill. It isn't from a publisher on
+  the list, which doesn't mean it's fake. Nothing hidden or harmful was found in it. If you
+  didn't update it yourself, don't allow it.
+Allow only if you trust it.
+```
+
+An address or an install command that only the instructions mention is told to Claude, not asked about. To act on it Claude has to run a command, and the install check above sees that command. A script is different: nothing watches what it does once it runs, so anything new in one is put to you first.
+
+When you say yes, the new files become the ones the next change is compared with. A typed `/name` has no permission prompt, so there the skill is stopped once with the same message, and typing it again is your yes.
+
+**Why not ask about every change.** Measured on the companies in the list: their skills change about 6.5 times a year each, and 72% of 4,394 updates changed only text. A prompt for each would be noise, and people stop reading prompts that are always fine. [scripts/eval-updates.mjs](scripts/eval-updates.mjs) measures the rule both ways:
+
+| test | refused | you're asked | loads with a note |
+|---|---|---|---|
+| 562 real updates companies made to their own skills | 0 | 27 (5%) | 535 (95%) |
+| 78 real skills, each followed by a poisoned version of itself ([MalSkillBench](https://github.com/lxyeternal/MalSkillBench)) | 11 (14%) | 58 (74%) | 9 (12%) |
+
+The 9 that load are mostly attacks written as plain instructions, with no script, address or package for the comparison to see. The note to Claude is the only thing standing in their way. The poisoned set is small, and most of it was generated by researchers, so read the second row as a direction and not a guarantee.
+
+**What's kept.** A file on your machine (`%LOCALAPPDATA%\trueorigin\seals.json` on Windows, `~/.local/state/trueorigin/seals.json` elsewhere; `TRUEORIGIN_STATE_DIR` moves it) holds a fingerprint of each skill that passed a check, and for each skill folder its file names with a hash of each file. What the skill can reach is stored as hashes too, so no address, package name or line of the skill is in there. Nothing from it leaves the machine.
+
+The file is signed with a key trueorigin makes on first use (`seals.key`, readable by you only). The key is kept in a different folder, `~/.config/trueorigin` on every system, so removing the record's folder leaves the key behind, and a key with no record says a record was there. A file that doesn't match its signature, or that is gone while its key remains, is dropped: trueorigin notes the day and starts over. From then on it asks once about every skill it has no record of, with "trueorigin's record of checked skills was changed by something other than trueorigin" in the prompt. That includes skills that arrive later, since it can no longer tell them from the ones it had checked. The hook also refuses any command or edit Claude makes that touches either file. Two limits: a path that only exists at run time (built inside a script) is nothing the hook can see, and a program already running as you can read the key or remove both folders, which looks like a first run. The record protects against a skill being changed from outside, not against malware that is already on the machine.
+
+A skill that arrived some other way (copied in by hand, synced by an app) has nothing to be compared with, and the hook says nothing about it unless something is wrong inside. `trueorigin scan --skills` lists those, with what could and couldn't be confirmed about each.
+
+With `official-only`, a skill that can't be confirmed doesn't load. With `ask`, every change is put to you, wording included. With `note`, nothing is, and Claude is told.
+
+What Claude is told is our own sentences, file names and line numbers. An address or a library's name is only ever shown to you.
 
 Fakes are denied whatever the policy, and so are skills that are blocked or not checked. `ask` closes the gap where an attacker registers a name an AI made up and waits out the 30-day new-package window. The cost is a prompt for small packages that are real but have no repo or provenance to prove it.
 
@@ -327,7 +396,7 @@ Use both if you can. The MCP tool helps the agent pick the right package, the ho
 | PHP (Packagist) | not yet | yes |
 | Go, C, anything else | n/a | forks, copies, track record |
 
-Websites can be checked for any project listed above, on any public domain. Skills can be checked from any public GitHub repo or a folder on disk.
+Websites can be checked for any project listed above, on any public domain. Skills can be checked from any public GitHub repo or a folder on disk. An MCP server comes down to the package it runs or the site it's served from, so it's checked with the rows above. A Claude Code plugin marketplace (`plugin:owner/repo`) is read the way a skills repo is and judged by the same list of publishers: a company on the list is official, and a star count vouches for nobody.
 
 ## Answers
 
@@ -367,6 +436,7 @@ On top of that:
 - brand-new packages: AI assistants suggest names that don't exist, and people register them. A package under 30 days old with under 1,000 weekly downloads is never called official. With no source repo backing it up it's NOT OFFICIAL, otherwise CAN'T CONFIRM.
 - repo takeovers (repojacking): when an owner renames or deletes their account, someone else can register the old name, and every registry link and old signed build still points at it. A repo can't be younger than the releases that point to it, so if npm `x` was last released in 2020 and `github.com/bob/x` was created last month, it's flagged.
 - GitHub metadata: forks, renames, archived repos, verified orgs, same-name repos with way more stars, and how long the repo has been around
+- fresh releases: a version published in the last 7 days gets a note on the command line, since a stolen maintainer login publishes first and gets noticed days later. The note is not given to an AI agent, which would only start picking older versions on its own. When the project's settled versions (the last few older than a week) had signed build provenance and this one has none, the answer is CAN'T CONFIRM and names the last signed version to stay on. It's compared with the settled versions and not the one right before, because whoever publishes one unsigned version can publish two. A version too new for deps.dev to list, which takes it about half an hour, counts as new. A project that changed how it builds looks the same, so it's a question and not a block. A poisoned release pipeline signs its builds like any other, and this doesn't catch it
 - NuGet's reserved prefixes: a name like `Newtonsoft.Json` can only be published by its verified owner, so it can't be squatted
 - monorepos: `regex-syntax` lives in the `regex` repo and `undici-types` in `undici`'s. A package in another package's repo is official when the same people publish both, and impersonation when they don't
 - websites: same idea in the other direction, the package page or repo has to list the domain. Which part of a name someone owns comes from the [Public Suffix List](https://publicsuffix.org) (`docs.pytorch.org` is pytorch.org's, `x.github.io` isn't github.io's)
@@ -386,7 +456,7 @@ Output follows a versioned schema (`schemaVersion: "1"`).
 
 ## Limitations
 
-- Official doesn't mean safe. A maintainer account can still get hijacked, so use this alongside a malware scanner (GuardDog) and a vulnerability scanner (OSV-Scanner).
+- Official doesn't mean safe. A maintainer account can still get hijacked, so use this alongside a malware scanner (GuardDog) and a vulnerability scanner (OSV-Scanner). The fresh-release note and the signed-build break narrow that window for npm and PyPI; a hijacked release that is signed like the ones before it, or on a registry with no provenance, is still OFFICIAL.
 - Typo detection skips names shorter than 5 letters, where one-letter changes mostly hit unrelated packages. For PyPI and crates.io it only knows about the top 15,000 and top 500 packages respectively.
 - Scoped npm names are checked for look-alike scopes (`@angullar/core`), against the scopes in the ~20,000 most downloaded packages ([npm-high-impact](https://github.com/wooorm/npm-high-impact)). Only a scope's owner can publish inside it, so `@types/nodee` can't be a typosquat.
 - Old domains a project no longer lists come back CAN'T CONFIRM even if the project still owns them, like `bun.sh` and `deno.land`. A site for a project with no popular package and under 5,000 stars can't be matched from its name; use `--for`.
@@ -394,7 +464,8 @@ Output follows a versioned schema (`schemaVersion: "1"`).
 - Maven artifacts whose build doesn't state its group in a pom.xml or a plain `group =` line (okhttp sets it in build logic) come back CAN'T CONFIRM.
 - Small packages with no repo or provenance usually come back CAN'T CONFIRM.
 - New packages, including trueorigin itself for its first month, come back CAN'T CONFIRM until they're 30 days old or past 1,000 downloads a week. That's on purpose.
-- Skills are only official for the companies on the list. A skill from anyone else is at best CAN'T CONFIRM, however well known its author. Companies get added through a pull request to the list: a name, a website, a repo and a page on that website that names the repo. CI checks the claim on the pull request.
+- Skills are official for the companies on the list and for the repos Anthropic's plugin directory points at. A skill from a community repo is CAN'T CONFIRM with the repo named, however many stars it has: stars can be bought, and a count is never taken as proof of who someone is. A repo outside the 200 most starred, or without the topics, isn't on the index at all. Companies get added through a pull request to the list: a name, a website, a repo and a page on that website that names the repo. CI checks the claim on the pull request.
+- The known-bad list knows the samples that were reported. A sample changed in every file matches nothing, and only the content rules are left.
 - The content rules for skills are fixed patterns. On attacks unlike the ones they were written from, they catch little (see Accuracy under Skills). A skill hosted outside GitHub is NOT CHECKED, and skills inside git submodules aren't seen at all.
 - A skill repo with more than 200 MB of files can't be held in memory at once. The skills that didn't fit come back NOT CHECKED, which stops an install of the whole repo. Name the one you want with `#name`.
 - Repo takeovers are only checked when you check the repo itself (or the hook sees a clone). Package checks don't look at the repo's creation date, since that costs a GitHub API call per package.
@@ -405,6 +476,7 @@ Output follows a versioned schema (`schemaVersion: "1"`).
 - shell integration, pre-commit hook, GitHub Action
 - public dataset of real vs. fake packages with accuracy numbers
 - skills: git submodules, scripts inside SVG and HTML files, an update check for installed skills
+- MCP servers run from docker images, plugins installed from local folders, and reading what a plugin's hooks and MCP servers do
 - HTTP API, Docker Hub, Hugging Face, VS Code Marketplace, n8n community nodes, browser extension
 
 ## License

@@ -1,0 +1,39 @@
+{
+  "about": "Where to look for companies that publish skills and are not on the list yet. scripts/find-skill-sources.mjs reads each page under \"lists\" for the repos it mentions, then asks the two questions the nightly build asks about a claim (docs/adr/0004-two-way-proof.md): is the repo's owner a GitHub organization verified for a website, and does a page on that website name the repo. A lead is only a place a repo was mentioned. Being on one of these pages adds nothing to verified-sources.json by itself and counts for nothing in a check. key: the page keeps its repos in embedded json under this name. site: where on a company's website to look for the page that names the repo. hosts are tried in front of the company's domain, files are the lists of pages a site publishes, and a page is read when its address has one of the words. min_skill_percent: when a smaller share of a repo's files than this sits inside skill folders, the skills are a sideline of a product's source tree, and the repo is reported and left for a person to add. max_files: the nightly build reads a listed repo's whole history, so a larger repo than this is left for a person too.",
+  "lists": [
+    {
+      "url": "https://skills.sh/official",
+      "key": "repo"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/VoltAgent/awesome-agent-skills/HEAD/README.md"
+    }
+  ],
+  "site": {
+    "hosts": [
+      "",
+      "www.",
+      "docs.",
+      "developers.",
+      "developer."
+    ],
+    "files": [
+      "llms.txt",
+      "sitemap.xml"
+    ],
+    "words": [
+      "skill",
+      "agent",
+      "plugin",
+      "mcp",
+      "claude",
+      "codex",
+      "ai",
+      "llm"
+    ],
+    "max_pages": 30,
+    "max_links": 10
+  },
+  "min_skill_percent": 25,
+  "max_files": 5000
+}

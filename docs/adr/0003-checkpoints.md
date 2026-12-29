@@ -1,6 +1,6 @@
 # ADR-0003: Checkpoints, not a scanner
 
-Status: accepted (2026-12-28)
+Status: accepted (2026-12-28). All four steps under "Order of work" shipped in 0.5.0. Step 3 covers npm and PyPI, the registries with build provenance; step 4 reads `claude mcp add`, `claude plugin marketplace add` and the MCP config files. A server is judged by the package it runs or the site it is served from, and a plugin marketplace by the same list of publishers as a skills repo. The note about a days-old version is shown on the command line only: handed to the agent it would break rule 5.
 
 ## Context
 

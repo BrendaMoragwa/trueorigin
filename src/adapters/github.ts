@@ -107,7 +107,16 @@ export class GitHubApi {
     const data = await this.repo(r);
     return data && ref(data.full_name);
   }
+
+  /** is the repo there, asked of codeload, which has no api quota. undefined when the client can't just ask for a status */
+  async exists(r: RepoRef): Promise<boolean | undefined> {
+    if (!this.http.status) return undefined;
+    const status = await this.http.status(`https://codeload.github.com/${seg(r.owner)}/${seg(r.repo)}/tar.gz/HEAD`);
+    return status === 200 ? true : status === 404 ? false : undefined;
+  }
 }
+
+const rateLimited = (e: unknown): e is HttpError => e instanceof HttpError && (e.status === 403 || e.status === 429);
 
 export class GitHubAdapter implements SourceAdapter<RepoFacts> {
   readonly ecosystem = 'github' as const;
@@ -121,9 +130,16 @@ export class GitHubAdapter implements SourceAdapter<RepoFacts> {
 
   async collect(subject: Subject): Promise<RepoFacts> {
     const requested = parseRepoUrl(subject.name);
-    const data = requested && (await this.gh.repo(requested)); // no point continuing if this fails, let it throw
+    if (!requested) return { kind: 'github', exists: false, attestedPackages: [], errors: [] };
+    let data: RepoJson | undefined;
+    try {
+      data = await this.gh.repo(requested); // anything but the quota running out is fatal: let it throw
+    } catch (e) {
+      if (!rateLimited(e)) throw e;
+      return this.collectWithoutApi(requested);
+    }
     const repo = data && ref(data.full_name);
-    if (!requested || !data || !repo) return { kind: 'github', exists: false, attestedPackages: [], errors: [] };
+    if (!data || !repo) return { kind: 'github', exists: false, attestedPackages: [], errors: [] };
 
     const errors: string[] = [];
     const soft = softly(errors);
@@ -146,6 +162,44 @@ export class GitHubAdapter implements SourceAdapter<RepoFacts> {
       ...(takeover === null && { takeoverUnchecked: true }),
       ...imitation,
       ...(incomplete && { checksIncomplete: true }),
+      errors,
+    };
+  }
+
+  // api.github.com is out of quota. the sources with no quota still have something to say: codeload
+  // (is it there), deps.dev (stars, signed builds) and the raw manifests (which package claims it).
+  // renames can't be followed without the api, so a registry naming another repo is a question, not a
+  // verdict, and the rules say what wasn't checked (repo-rules.ts, api-unavailable)
+  private async collectWithoutApi(repo: RepoRef): Promise<RepoFacts> {
+    const errors: string[] = [];
+    const soft = softly(errors);
+    const found = await soft(this.gh.exists(repo), 'repo lookup', undefined);
+    if (found === false) return { kind: 'github', exists: false, attestedPackages: [], errors };
+
+    const [project, attestedPackages, claims] = await Promise.all([
+      soft(this.deps.project(repo), 'deps.dev lookup', undefined),
+      soft(this.deps.attestedPackages(repo), 'deps.dev lookup', [] as string[]),
+      soft(this.claims(repo, false), 'manifest lookup', [] as RepoIdentity[]),
+    ]);
+    let identity = best(claims);
+    let lookalikeOf: RepoFacts['lookalikeOf'];
+    if (!attestedPackages.length && identity?.status !== 'confirmed') {
+      // no language to go by, so every registry gets asked
+      const guessed = await soft(this.guesses(repo, claims, () => true, false), 'registry lookup', [] as RepoIdentity[]);
+      const confirmed = guessed.find((g) => g.status === 'confirmed');
+      if (confirmed && identity?.status !== 'denied') identity = confirmed;
+      // the name check runs on npm's numbers alone. only the last step, a rename, needs the api
+      if (identity?.status !== 'confirmed') lookalikeOf = await soft(this.npmLookalike(repo, false), 'look-alike check', undefined);
+    }
+    return {
+      kind: 'github',
+      exists: true,
+      repo,
+      ...(project?.stars !== undefined && { stars: project.stars }),
+      attestedPackages,
+      ...(identity && { identity }),
+      ...(lookalikeOf && { lookalikeOf }),
+      apiUnavailable: { found: found === true },
       errors,
     };
   }
@@ -223,13 +277,13 @@ export class GitHubAdapter implements SourceAdapter<RepoFacts> {
   // the repo says "I'm package N" in package.json / pyproject.toml / Cargo.toml / pom.xml / ...
   // raw fetches are free (no api quota), so all manifests are read regardless of language:
   // impersonators copy manifests into repos of any shape.
-  private async claims(repo: RepoRef): Promise<RepoIdentity[]> {
+  private async claims(repo: RepoRef, resolve = true): Promise<RepoIdentity[]> {
     const found = await Promise.all(
       this.registries.map(async (r) => {
         if (!r.manifest) return undefined;
         const text = await this.gh.rawText(repo, r.manifest);
         const name = text && r.claimedName(text, r.manifest);
-        return name ? this.judge(r, name, repo, r.manifest, true) : undefined;
+        return name ? this.judge(r, name, repo, r.manifest, true, resolve) : undefined;
       }),
     );
     return found.filter((x): x is RepoIdentity => !!x);
@@ -237,20 +291,21 @@ export class GitHubAdapter implements SourceAdapter<RepoFacts> {
 
   // registry lookups are real api calls (packagist and crates.io responses can be 0.5-1MB),
   // so callers pick which registries are worth asking
-  private async guesses(repo: RepoRef, claims: readonly RepoIdentity[], pick: (r: Registry) => boolean): Promise<RepoIdentity[]> {
+  private async guesses(repo: RepoRef, claims: readonly RepoIdentity[], pick: (r: Registry) => boolean, resolve = true): Promise<RepoIdentity[]> {
     const found = await Promise.all(
       this.registries
         .filter((r) => r.guess && pick(r))
         .map((r) => {
           const name = r.guess!(repo);
           if (claims.some((c) => c.registry === r.id && r.same(c.name, name))) return undefined;
-          return this.judge(r, name, repo, 'repo name', false);
+          return this.judge(r, name, repo, 'repo name', false, resolve);
         }),
     );
     return found.filter((x): x is RepoIdentity => !!x);
   }
 
-  private async judge(r: Registry, name: string, repo: RepoRef, via: string, claimed: boolean): Promise<RepoIdentity | undefined> {
+  /** `resolve` = github may be asked where a repo the registry names points now. without it a denial stays open */
+  private async judge(r: Registry, name: string, repo: RepoRef, via: string, claimed: boolean, resolve: boolean): Promise<RepoIdentity | undefined> {
     const pkg = await r.lookup(name);
     if (!pkg) return claimed ? { registry: r.id, name, via, status: 'unregistered' } : undefined;
     const id = { registry: r.id, name: pkg.name, via, ...(pkg.version && { version: pkg.version }), ...(pkg.released && { released: pkg.released }) };
@@ -258,8 +313,9 @@ export class GitHubAdapter implements SourceAdapter<RepoFacts> {
     let official = pkg.repos[0];
     if (!official) return undefined;
     // registry metadata often still has the old name after a rename. only worth an api call for real claims.
-    if (claimed) official = (await this.gh.canonical(official)) ?? official;
-    return sameRepo(official, repo) ? { ...id, status: 'confirmed' } : { ...id, status: 'denied', officialRepo: official };
+    if (claimed && resolve) official = (await this.gh.canonical(official)) ?? official;
+    if (sameRepo(official, repo)) return { ...id, status: 'confirmed' };
+    return resolve ? { ...id, status: 'denied', officialRepo: official } : { ...id, status: 'denied', officialRepo: official, unresolved: true };
   }
 
   // someone/https-github.com-berriai-litellm. works for any language, not just npm projects.
@@ -278,7 +334,8 @@ export class GitHubAdapter implements SourceAdapter<RepoFacts> {
   }
 
   // e.g. someone/axois, someone/axios-official, someone/zod. one bulk npm call, no github quota.
-  private async npmLookalike(repo: RepoRef): Promise<RepoFacts['lookalikeOf']> {
+  // `resolve` = github may be asked whether the real repo was renamed to this one. without it the hit stays open
+  private async npmLookalike(repo: RepoRef, resolve = true): Promise<RepoFacts['lookalikeOf']> {
     const name = repo.repo;
     const candidates = typoCandidates(name, BULK_LIMIT * 2 - 1);
     const exactOk = /^[a-z0-9][a-z0-9._-]*$/.test(name);
@@ -296,9 +353,9 @@ export class GitHubAdapter implements SourceAdapter<RepoFacts> {
     // only flag when the package's own repo has the same name (axios -> axios/axios).
     // generic names like `config` live in differently named repos, so they're skipped.
     if (!official || official.repo !== hit.name || official.owner === repo.owner) return undefined;
-    official = (await this.gh.canonical(official)) ?? official;
+    if (resolve) official = (await this.gh.canonical(official)) ?? official;
     if (sameRepo(official, repo)) return undefined;
-    return { registry: 'npm', name: hit.name, officialRepo: official, downloads: hit.downloads, exact: hit.name === name };
+    return { registry: 'npm', name: hit.name, officialRepo: official, downloads: hit.downloads, exact: hit.name === name, ...(!resolve && { unresolved: true }) };
   }
 
   // same idea for the other registries, using the guesses already made. they have no bulk

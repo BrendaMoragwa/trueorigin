@@ -1,0 +1,22 @@
+{
+  "about": "The numbers the eval workflow holds the skill checks to (.github/workflows/eval.yml). Measured on the dataset below, at the commit given. The workflow downloads that commit; nothing from it is kept in this repo. min is a floor that must not drop, max a ceiling that must not rise, and the percent forms are shares of the section's total. poisoned: a benign skill is installed and its poisoned twin arrives as an update (scripts/eval-updates.mjs). history: real updates to the skills of companies on the list, measured in the nightly index build. known-bad: every reported sample should match the list and no benign skill should (scripts/known-bad.mjs).",
+  "dataset": {
+    "repo": "lxyeternal/MalSkillBench",
+    "commit": "7a47eab2bc8f28513cc47595bbb72f76c9b5de27",
+    "skills": "Dataset/Skills"
+  },
+  "poisoned": {
+    "total": { "min": 78 },
+    "refused": { "min": 11 },
+    "asked": { "min": 58 },
+    "note": { "max": 9 }
+  },
+  "history": {
+    "refused": { "max": 0 },
+    "asked": { "maxPercent": 8 }
+  },
+  "known-bad": {
+    "matched": { "minPercent": 100 },
+    "benign": { "max": 0 }
+  }
+}

@@ -49,7 +49,12 @@
       "type": "string",
       "title": "When a source can't be confirmed",
       "description": "default: you're asked before a skill from an unknown publisher is installed, and other installs go ahead with a note to Claude. note: nothing asks, Claude gets a note. ask: you're asked every time. official-only: it's refused. Fakes, and skills that are hidden, harmful or unreadable, are blocked whatever you pick.",
-      "options": ["default", "note", "ask", "official-only"],
+      "options": [
+        "default",
+        "note",
+        "ask",
+        "official-only"
+      ],
       "default": "default"
     }
   },

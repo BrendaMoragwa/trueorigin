@@ -40,7 +40,7 @@ Usage
   trueorigin scan --skills         Verify the skills installed on this machine and in this project
   trueorigin [--block] <install command>
                                    Verify what it would install, then run it
-  trueorigin hook claude-code      Claude Code PreToolUse hook (reads the event on stdin)
+  trueorigin hook claude-code      Claude Code hook (reads the event on stdin)
   trueorigin mcp                   MCP server over stdio, for Claude, Cursor and other agents
 
 Install commands
@@ -51,6 +51,8 @@ Install commands
   dotnet, nuget                    trueorigin dotnet add package Newtonsoft.Json
   git, gh                          trueorigin git clone https://github.com/axios/axios
   skills                           trueorigin npx skills add anthropics/skills --skill pdf
+  claude                           trueorigin claude mcp add fetch -- npx -y mcp-server-fetch
+                                   trueorigin claude plugin marketplace add owner/repo
   Anything else (npm run, pip list) runs straight through. Without --block, problems are
   printed and the install still runs.
 
@@ -67,10 +69,13 @@ Inputs
   skill:owner/repo                 the agent skills in a GitHub repo (#name for one,
                                    @ref for a branch, tag or commit)
   skill:./folder                   a skill folder on disk
+  plugin:owner/repo                a Claude Code plugin marketplace: its skills, and who publishes it
 
 Scan reads package.json, requirements*.txt, pyproject.toml, Cargo.toml, *.csproj,
-packages.config, Directory.Packages.props, pom.xml, build.gradle(.kts) and
-gradle/libs.versions.toml. With --lockfile it also reads lockfiles (package-lock.json,
+packages.config, Directory.Packages.props, pom.xml, build.gradle(.kts),
+gradle/libs.versions.toml, and the MCP server configs .mcp.json, .cursor/mcp.json,
+.vscode/mcp.json and claude_desktop_config.json (each server is checked as the package
+it runs or the site it is served from). With --lockfile it also reads lockfiles (package-lock.json,
 yarn.lock, pnpm-lock.yaml, bun.lock, Cargo.lock, poetry.lock, uv.lock, Pipfile.lock,
 packages.lock.json, gradle.lockfile), which list every package at its exact version.
 
@@ -103,7 +108,8 @@ Environment
   TRUEORIGIN_MODE        set to "block" to make --block the default
   TRUEORIGIN_HOOK_POLICY what the hook does with a source it can't confirm: note (tell Claude),
                          ask (ask you) or official-only (refuse). Default: ask for skills,
-                         note for everything else`;
+                         note for everything else
+  TRUEORIGIN_STATE_DIR   where the fingerprints of checked skills are kept`;
 
 const version = (): string => {
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
@@ -159,12 +165,14 @@ function hookPolicy(args: readonly string[]): HookOptions {
 // the actual decision goes in the JSON on stdout.
 async function hook(opts: HookOptions & { cache: boolean }): Promise<number> {
   let out: string | undefined;
+  let event: string | undefined;
   try {
     const input = JSON.parse(await readStdin()) as HookInput;
+    event = input.hook_event_name;
     out = await claudeCodeHook(() => engine(opts.cache), input, opts);
   } catch (e) {
     process.stderr.write(`trueorigin hook: ${e instanceof Error ? e.message : String(e)}\n`);
-    out = failureOutput(e instanceof Error ? e.message : 'unexpected error', opts);
+    out = failureOutput(e instanceof Error ? e.message : 'unexpected error', opts, event);
   }
   // a check past the deadline may still be downloading: exit once the answer is out, not when it ends
   await new Promise<void>((done) => process.stdout.write(out ? `${out}\n` : '', () => done()));

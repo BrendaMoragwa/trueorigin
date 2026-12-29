@@ -28,7 +28,7 @@ export function localDigests(files: ReadonlyMap<string, Uint8Array>, links: Read
   let differs = false;
   for (const [path, data] of files) {
     raw.set(path, blobId(data));
-    const unix = isText(data) ? stripCr(data) : data;
+    const unix = unixText(data);
     if (unix !== data) differs = true;
     lf.set(path, unix === data ? raw.get(path)! : blobId(unix));
   }
@@ -40,12 +40,16 @@ export function localDigests(files: ReadonlyMap<string, Uint8Array>, links: Read
   return differs ? [folderDigest(raw), folderDigest(lf)] : [folderDigest(raw)];
 }
 
-function isText(data: Uint8Array): boolean {
-  return !data.subarray(0, 8192).includes(0);
-}
+/**
+ * one digest for a skill folder wherever it sits. line endings are undone first, so a copy checked
+ * out on windows has the digest it had in the repo it was installed from
+ */
+export const seal = (files: ReadonlyMap<string, Uint8Array>, links?: ReadonlyMap<string, string>): string => localDigests(files, links).at(-1)!;
 
-function stripCr(data: Uint8Array): Uint8Array {
-  if (!data.includes(13)) return data;
+/** a text file with windows line endings undone. anything else comes back as it is, the same object */
+export function unixText(data: Uint8Array): Uint8Array {
+  // a zero byte early on means it isn't text, and its bytes are left alone
+  if (data.subarray(0, 8192).includes(0) || !data.includes(13)) return data;
   const out = Buffer.allocUnsafe(data.byteLength);
   let n = 0;
   for (let i = 0; i < data.byteLength; i++) {

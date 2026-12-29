@@ -1,4 +1,5 @@
 // plugin/ is what the claude directory installs: https://claude.com/docs/plugins/pre-submission-checklist
+// its dist/ is build output (npm run build:plugin), so the checks on that part only run once it's built
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,24 +19,35 @@ const plugin = json('plugin/.claude-plugin/plugin.json');
 const market = json('.claude-plugin/marketplace.json');
 const hooks = json('plugin/hooks/hooks.json');
 const cli = '${CLAUDE_PLUGIN_ROOT}/dist/cli/index.js';
+const built = existsSync(join(dir, 'dist/cli/index.js'));
 
 const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : [join(d, e.name)]));
 
 describe('claude code plugin', () => {
-  it('is versioned with the package, and the marketplace installs this folder', () => {
+  it('is versioned with the package, and the marketplace installs the plugin branch', () => {
     assert.equal(plugin.name, pkg.name);
     assert.equal(plugin.version, pkg.version);
-    assert.equal(json('plugin/package.json').version, pkg.version); // what `--version` prints
-    assert.equal(json('plugin/package.json').type, 'module');
-    assert.equal(market.plugins.find((p: { name: string }) => p.name === pkg.name).source, './plugin');
+    const entry = market.plugins.find((p: { name: string }) => p.name === pkg.name);
+    assert.equal(entry.version, pkg.version);
+    // the release workflow builds plugin/ and pushes it to that branch, so the build output isn't in git
+    assert.deepEqual(entry.source, { source: 'github', repo: 'BrendaMoragwa/trueorigin', ref: 'plugin' });
+    if (built) {
+      assert.equal(json('plugin/package.json').version, pkg.version); // what `--version` prints
+      assert.equal(json('plugin/package.json').type, 'module');
+    }
   });
 
   it('runs the hook and the mcp server from a file inside the plugin, with plain arguments', () => {
     const [pre] = hooks.hooks.PreToolUse;
-    assert.equal(pre.matcher, 'Bash|PowerShell|Write|Edit|MultiEdit'); // windows runs commands through PowerShell
-    assert.deepEqual(pre.hooks.map((h: { command: string; args: string[] }) => [h.command, ...h.args]), [['node', cli, 'hook', 'claude-code']]);
+    const [post] = hooks.hooks.PostToolUse;
+    const [typed] = hooks.hooks.UserPromptExpansion;
+    assert.equal(pre.matcher, 'Bash|PowerShell|Write|Edit|MultiEdit|Skill'); // windows runs commands through PowerShell
+    // only so it knows a skill it asked about did load. it never needs to see what a command printed
+    assert.equal(post.matcher, 'Skill');
+    // a skill the user types as /name never goes through the Skill tool. no matcher: skills can have any name
+    assert.equal(typed.matcher, undefined);
+    for (const entry of [pre, post, typed]) assert.deepEqual(entry.hooks.map((h: { command: string; args: string[] }) => [h.command, ...h.args]), [['node', cli, 'hook', 'claude-code']]);
     assert.deepEqual(plugin.mcpServers.check, { command: 'node', args: [cli, 'mcp'] });
-    assert.ok(existsSync(join(dir, 'dist/cli/index.js')), 'run `npm run build:plugin`');
   });
 
   it('declares, and documents, exactly the hosts the http client allows', () => {
@@ -67,7 +79,7 @@ describe('claude code plugin', () => {
     }
     // the readme has to say what the plugin runs, sends and fetches, in at least 40 words
     assert.ok(text('plugin/README.md').replace(/```[\s\S]*?```/g, '').split(/\s+/).length >= 40);
-    assert.ok(existsSync(join(dir, 'LICENSE')));
+    if (built) assert.ok(existsSync(join(dir, 'LICENSE')));
     assert.ok(plugin.privacyPolicyUrl && plugin.supportUrl);
   });
 });

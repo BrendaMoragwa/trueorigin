@@ -22,7 +22,7 @@ const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const PYTHONS = new Set(['python', 'python3', 'py']);
 
 /** what `trueorigin <tool> ...` can wrap: everything below except install-package, a powershell cmdlet */
-export const INSTALLERS = new Set(['npm', 'pnpm', 'yarn', 'bun', 'npx', 'bunx', 'pnpx', 'skills', 'pip', 'pip3', 'pipx', 'uv', 'uvx', 'poetry', 'pdm', 'cargo', 'dotnet', 'nuget', 'git', 'gh', ...PYTHONS]);
+export const INSTALLERS = new Set(['npm', 'pnpm', 'yarn', 'bun', 'npx', 'bunx', 'pnpx', 'skills', 'pip', 'pip3', 'pipx', 'uv', 'uvx', 'poetry', 'pdm', 'cargo', 'dotnet', 'nuget', 'git', 'gh', 'claude', ...PYTHONS]);
 
 export function installTargets(line: string, dialect: Dialect = 'bash'): InstallTargets {
   return merge(splitCommands(line, dialect).map(stripPrefixes));
@@ -39,6 +39,9 @@ function merge(commands: string[][]): InstallTargets {
 
 // install scripts: curl ... | sh, irm ... | iex, bash <(curl ...), sh -c "$(curl ...)"
 const FETCHERS = new Set(['curl', 'wget', 'iwr', 'irm', 'invoke-webrequest', 'invoke-restmethod']);
+
+/** a line that might install or download something. cheap, for callers that read whole files a line at a time */
+export const MAY_INSTALL = new RegExp(String.raw`(?:^|[^\w-])(?:${[...INSTALLERS, ...FETCHERS].join('|')})(?:\.exe|\.cmd)?\s`, 'i');
 const SHELLS = new Map<string, Dialect>([
   ...['sh', 'bash', 'zsh', 'dash', 'ksh'].map((s) => [s, 'bash'] as const),
   ...['iex', 'invoke-expression', 'pwsh', 'powershell'].map((s) => [s, 'powershell'] as const),
@@ -281,9 +284,93 @@ function bySubcommand(tool: string, sub: string | undefined, rest: string[], req
     case 'gh':
       if ((sub === 'skill' || sub === 'skills') && (rest[0] === 'install' || rest[0] === 'add')) return ghSkillInstall(rest.slice(1)).inputs;
       return sub === 'repo' && rest[0] === 'clone' && rest[1] ? [rest[1].includes('github.com') ? rest[1] : `github:${rest[1]}`] : [];
+    case 'claude':
+      if (sub === 'mcp') return mcpAdd(rest);
+      return sub === 'plugin' ? marketplaceSource(rest) : [];
     default:
       return [];
   }
+}
+
+// ---- mcp servers and plugins, the way claude code's own cli adds them
+
+/** an mcp server as the config files and `claude mcp add-json` write it: a command with args, or a url */
+export interface McpServer {
+  command?: unknown;
+  args?: unknown;
+  url?: unknown;
+  /** some clients spell the url field differently */
+  httpUrl?: unknown;
+  serverUrl?: unknown;
+}
+
+/** what checking a server comes down to: the package its command runs (npx -y @scope/server, uvx name), or the site it's served from */
+export function mcpServerInputs(server: McpServer): string[] {
+  if (typeof server.command === 'string') {
+    const args = Array.isArray(server.args) ? server.args.filter((a): a is string => typeof a === 'string') : [];
+    return commandTargets([server.command, ...args]).inputs;
+  }
+  const url = [server.url, server.httpUrl, server.serverUrl].find((u): u is string => typeof u === 'string');
+  return url ? siteOf(url) : [];
+}
+
+/** the site an address is served from. nothing for a local or non-http one: there's nothing to check it against */
+function siteOf(url: string): string[] {
+  try {
+    const u = new URL(url);
+    return /^https?:$/.test(u.protocol) ? [u.origin] : [];
+  } catch {
+    return [];
+  }
+}
+
+// claude mcp add [-t stdio|http|sse] [-s scope] [-e K=V]... [-H header]... <name> [--] <command> [args...]
+// claude mcp add -t http <name> <url>; claude mcp add-json <name> '<json>'
+const MCP_VALUE_FLAGS = new Set(['-t', '--transport', '-s', '--scope', '-e', '--env', '-H', '--header', '--client-id', '--client-secret', '--callback-port']);
+function mcpAdd(args: readonly string[]): string[] {
+  const [sub, ...rest] = args;
+  if (sub === 'add-json') {
+    const json = rest.find((a) => a.trimStart().startsWith('{'));
+    try {
+      return json ? mcpServerInputs(JSON.parse(json) as McpServer) : [];
+    } catch {
+      return [];
+    }
+  }
+  if (sub !== 'add') return [];
+  let transport = 'stdio';
+  const pos: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]!;
+    if (a === '--') {
+      pos.push(...rest.slice(i + 1)); // everything after is the server's own command line
+      break;
+    }
+    const eq = /^--transport=(.+)$/.exec(a);
+    if (eq) transport = eq[1]!;
+    else if (a === '-t' || a === '--transport') transport = rest[++i] ?? transport;
+    else if (a.startsWith('-')) {
+      if (MCP_VALUE_FLAGS.has(a)) i++;
+    } else pos.push(a);
+  }
+  const [, ...target] = pos; // the name comes first
+  if (!target.length) return [];
+  return transport === 'stdio' ? commandTargets(target).inputs : siteOf(target[0]!);
+}
+
+// claude plugin marketplace add <owner/repo[@ref] | github url | path>
+// claude plugin install <name> --marketplace <the same>
+// a plugin install by name alone uses a marketplace that was added already, so the marketplace is the
+// thing to check. it goes in as plugin:, read the way a skills repo is. a local folder or another git
+// host: nothing we can read
+function marketplaceSource(rest: readonly string[]): string[] {
+  const named = rest.findIndex((a) => a === '--marketplace' || a.startsWith('--marketplace='));
+  const given = named >= 0 ? (rest[named]!.includes('=') ? rest[named]!.slice(rest[named]!.indexOf('=') + 1) : rest[named + 1]) : rest[0] === 'marketplace' && rest[1] === 'add' ? rest.slice(2).find((a) => !a.startsWith('-')) : undefined;
+  if (!given) return [];
+  if (/github\.com[:/]/i.test(given)) return [`plugin:${given}`];
+  // owner/repo, with the branch or tag claude code takes after @ or #
+  const short = /^([\w-][\w.-]*\/[\w.-]+?)(?:[@#]([\w.\-/]+))?$/.exec(given);
+  return short ? [`plugin:${short[1]}${short[2] ? `@${short[2]}` : ''}`] : [];
 }
 
 // uvx [flags] <pkg>[@version] [args], pipx run, uv tool run. --from/--spec names the package explicitly.

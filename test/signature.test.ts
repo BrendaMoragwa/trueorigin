@@ -13,7 +13,7 @@ const pair = () => {
 const seal = (json: string, key: KeyObject) => `${sign(null, Buffer.from(json), key).toString('base64')}\n${json}`;
 
 const ours = pair();
-const INDEX = JSON.stringify({ schema: 2, built: '2026-12-28T00:00:00.000Z', sources: [], skills: [], sites: [] });
+const INDEX = JSON.stringify({ schema: 3, built: '2026-12-28T00:00:00.000Z', sources: [], skills: [], sites: [], bad: [] });
 
 describe('signed skill index', () => {
   it('opens what the key signed', () => {

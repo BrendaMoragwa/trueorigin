@@ -1,7 +1,8 @@
+import { RECENT_DAYS } from '../core/package-rules.js';
 import { isQuiet } from '../core/popularity.js';
 import { sameRepo } from '../core/repo.js';
 import type { Backlink, Lookalike, PackageEcosystem, PackageFacts, Provenance, RepoRef, SourceAdapter, Subject } from '../core/types.js';
-import type { DepsDev } from './depsdev.js';
+import type { DatedVersion, DepsDev } from './depsdev.js';
 import type { GitHubApi } from './github.js';
 import type { Registry, RegistryPackage } from './registries.js';
 import { softly } from './soft.js';
@@ -10,6 +11,10 @@ import type { PackageStats, StatsSource } from './stats.js';
 // typosquats are usually new, so a package next to a much bigger one needs some history to pass
 const YOUNG_DAYS = 180;
 const DAY = 86_400_000;
+// how many settled versions say what a project's habit is, when asking whether it signs its builds
+const SETTLED_VERSIONS = 3;
+// 2.0.0-rc.1 on npm; 2.0.0rc1, 2.0.0a1 and 2.0.0.dev3 on pypi
+const isPrerelease = (version: string) => /-|\d(?:a|b|rc)\d|\.dev\d/i.test(version);
 // compared with ===, so a failed stats lookup can't be mistaken for "no lookalike"
 const STATS_FAILED: PackageStats = {};
 
@@ -68,6 +73,24 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
     const quiet = st !== STATS_FAILED && isQuiet(st.downloads) && !pkg.securityHolder && !pkg.versionMissing && !pkg.staging;
     const [first, signed] = await Promise.all([quiet ? firstRelease() : undefined, repo ? this.followRenames(repo, provenance, soft) : provenance]);
 
+    // when this version came out: the registry says for some, deps.dev for the rest (for npm and pypi
+    // that's the provenance request again, so it's already in hand)
+    const version = pkg.versionMissing ? undefined : pkg.version;
+    const releasedAt = pkg.released ?? (version ? (await soft(this.deps.publishedAt(this.ecosystem, pkg.name, version), 'release date lookup', undefined))?.toISOString() : undefined);
+    // the version list, fetched at most once and only for a version that is new or has no date
+    let listed: Promise<DatedVersion[]> | undefined;
+    const history = () => (listed ??= soft(this.deps.versions(this.ecosystem, pkg.name), 'version history lookup', []));
+    // deps.dev lists a version some minutes after the registry has it (about 25 when measured). no date,
+    // for a package it knows and a version it doesn't, means the version is that new: the very window
+    // a stolen login gets used in
+    const unindexed = !!system && !!version && !releasedAt && (await history()).some((d) => d.version) && !(await history()).some((d) => d.version === version);
+    const releaseAgeDays = releasedAt ? daysSince(new Date(releasedAt)) : unindexed ? 0 : undefined;
+    // a version days old with no signed build, from a project whose settled versions had one: how a
+    // stolen login publishes. only looked up while the version is that new, so a scan of old pins
+    // costs nothing extra
+    const unsigned = !pkg.attested && !(signed ?? provenance).some((p) => p.verified);
+    const lastSigned = system && version && unsigned && releaseAgeDays !== undefined && releaseAgeDays <= RECENT_DAYS ? await soft(this.lastSigned(system, pkg.name, version, await history()), 'provenance history lookup', undefined) : undefined;
+
     return {
       ...base,
       exists: true,
@@ -85,6 +108,9 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
       ...(lookalikeUnchecked && { lookalikeUnchecked: true }),
       ...(first && { firstPublished: first.toISOString(), ageDays: daysSince(first) }),
       ...(first === null && { ageUnchecked: true }),
+      ...(releaseAgeDays !== undefined && { ...(releasedAt && { releasedAt }), releaseAgeDays }),
+      ...(unindexed && { releaseUnindexed: true }),
+      ...(lastSigned && { publishBreak: { lastSigned } }),
       ...(pkg.securityHolder && { securityHolder: true }),
       ...(pkg.ownerVerified && { ownerVerified: true }),
       ...(pkg.staging && { staging: true }),
@@ -106,6 +132,24 @@ export class PackageAdapter implements SourceAdapter<PackageFacts> {
       const i = others.indexOf(p);
       return i >= 0 && sameRepo(moved[i], home) ? { ...p, repo: declared } : p;
     });
+  }
+
+  /**
+   * the newest settled version that came with a verified signed build, or undefined. settled = older
+   * than the window a new version is cautioned for. the version right before isn't the one to ask: whoever
+   * publishes one unsigned version can publish two, and the second would then look like the habit.
+   * stable versions are compared with stable ones and pre-releases with pre-releases, since plenty of
+   * projects sign one kind and not the other
+   */
+  private async lastSigned(system: 'npm' | 'pypi', name: string, version: string, history: readonly DatedVersion[]): Promise<string | undefined> {
+    const settledBy = Date.now() - RECENT_DAYS * DAY;
+    const pre = isPrerelease(version);
+    const settled = history
+      .flatMap((d) => (d.version && d.version !== version && d.at < settledBy && isPrerelease(d.version) === pre ? [d.version] : []))
+      .slice(-SETTLED_VERSIONS)
+      .reverse();
+    const signed = await Promise.all(settled.map(async (v) => (await this.deps.provenance(system, name, v)).some((p) => p.verified)));
+    return settled[signed.indexOf(true)];
   }
 
   // downloads can be botted past the 100x rule, age can't, so a near giant comes down to age.

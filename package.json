@@ -37,7 +37,7 @@
     "confusables": "node scripts/confusables.mjs",
     "prepublishOnly": "npm test && npm run build",
     "build:plugin": "node scripts/build-plugin.mjs",
-    "version": "node scripts/build-plugin.mjs && git add plugin"
+    "version": "node scripts/build-plugin.mjs && git add plugin .claude-plugin/marketplace.json"
   },
   "keywords": [
     "supply-chain",
