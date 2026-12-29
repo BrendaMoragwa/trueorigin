@@ -18,10 +18,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         node: [20, 22, 24, 26]
-        # mac runners are often out of capacity, and node versions behave the same there
-        include:
-          - os: macos-latest
-            node: 24
+        # no mac job: github's mac runners are often out of capacity, and one that never
+        # starts gets cancelled and turns the whole run red. nothing here is mac-specific.
     steps:
       # actions pinned to full commit shas, not tags: a tag can be moved to point at other code
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
