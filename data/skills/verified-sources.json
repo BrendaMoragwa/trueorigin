@@ -1,5 +1,5 @@
 {
-  "about": "Where the real skills live. Each entry is a claim: this repo belongs to this company, and \"proof\" is a page on the company's own website that names it. Nobody has to sign off on a claim. The nightly index build checks each one two ways: the proof page still names the repo, and the repo's owner is a GitHub organization verified for one of the company's websites. Both hold: official. One holds: official with one-way proof. Neither: left out. approved_by and approved_on are a maintainer's override for the exceptions, on a repo (to vouch for one with one-way proof) or on a company (when its website looks like one listed earlier). Official does not mean safe. state: current or retired. marketplace: true for a repo that also ships other people's plugins; only plugins whose manifest names the company count as theirs. See docs/adr/0004-two-way-proof.md. Two more kinds of source are indexed without a claim here (docs/adr/0005-source-tiers.md): the repos each plugin directory under \"directories\" points at, which count as one-way proof, and the repos GitHub returns for the topics under \"community\" with at least min_stars stars, which nobody vouches for and are never called official.",
+  "about": "Where the real skills live. Each entry is a claim: this repo belongs to this company, and \"proof\" is a page on the company's own website that names it. Nobody has to sign off on a claim. The nightly index build checks each one two ways: the proof page still names the repo, and the repo's owner is a GitHub organization verified for one of the company's websites. Both hold: official. One holds: official with one-way proof. Neither: left out. approved_by and approved_on are a maintainer's override for the exceptions, on a repo (to vouch for one with one-way proof) or on a company (when its website looks like one listed earlier). Official does not mean safe. state: current or retired. marketplace: true for a repo that also ships other people's plugins; only plugins whose manifest names the company count as theirs. See docs/adr/0004-two-way-proof.md. Two more kinds of source are indexed without a claim here (docs/adr/0005-source-tiers.md): the repos each plugin directory under \"directories\" points at, which count as one-way proof, and the repos GitHub returns for the topics under \"community\" with at least min_stars stars, which nobody vouches for and are never called official. Community repos share max_mib MiB of the index between them, most starred first; the rest are left out.",
   "directories": [
     {
       "repo": "anthropics/claude-plugins-official",
@@ -13,7 +13,8 @@
       "claude-code-skills"
     ],
     "min_stars": 100,
-    "max_repos": 200
+    "max_repos": 200,
+    "max_mib": 4
   },
   "entries": [
     {

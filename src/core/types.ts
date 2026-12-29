@@ -380,7 +380,8 @@ export interface HttpResult {
 }
 
 export interface HttpClient {
-  get(url: string): Promise<HttpResult>;
+  /** `maxBytes`: a higher limit for a file known to be big (the skill index). the default suits api answers */
+  get(url: string, maxBytes?: number): Promise<HttpResult>;
   /** raw bytes as they arrive, never cached (tarballs). optional: only the skill check needs it */
   getStream?(url: string, maxBytes: number): Promise<{ status: number; body: AsyncIterable<Uint8Array> | Iterable<Uint8Array> }>;
   /** the status of a GET with the body dropped unread, for "is it there" questions about big files. optional */

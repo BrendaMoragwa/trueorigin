@@ -20,6 +20,7 @@ import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { mapLimit } from '../dist/core/limit.js';
+import { INDEX_BUDGET, withinBudget } from '../dist/skills/budget.js';
 import { encodeSketch, folderDigest, lineSketch, sampleOf } from '../dist/skills/fingerprint.js';
 import { frontMatter } from '../dist/skills/frontmatter.js';
 import { badProblems, indexBad } from '../dist/skills/known-bad.js';
@@ -52,6 +53,8 @@ const REF = 'refs/trueorigin/head';
 const MAX_LISTING = 8 * 1024 * 1024;
 // repos fetched at the same time. git and the network do the work, so more than this mostly adds retries
 const CLONES = 6;
+// in the index each skill also says which source it belongs to, and ends with a comma
+const SOURCE_FIELD = '"source":99999,'.length + 1;
 const REPO_NAME = /^[a-z0-9-]+\/[a-z0-9._-]+$/;
 const GITHUB_REPO = /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/;
 
@@ -72,8 +75,7 @@ if (badIssues.length) {
 const claimed = new Set(list.entries.flatMap((c) => c.repos.map((r) => r.repo.toLowerCase())));
 
 if (args['discover-only']) {
-  const [directory, community] = await Promise.all([directoryRepos(list.directories ?? [], claimed), communityRepos(list.community, claimed)]);
-  for (const s of [...directory, ...community]) console.log(`${s.kind.padEnd(9)} ${s.repo.padEnd(50)} ${s.company}${s.community ? `  ${s.community.stars} stars, since ${s.community.since}` : ''}${s.state === 'retired' ? '  (archived)' : ''}`);
+  for (const s of await unclaimedRepos()) console.log(`${s.kind.padEnd(9)} ${s.repo.padEnd(50)} ${s.company}${s.community ? `  ${s.community.stars} stars, since ${s.community.since}` : ''}${s.state === 'retired' ? '  (archived)' : ''}`);
   process.exit(0);
 }
 
@@ -81,49 +83,77 @@ const { claims, held } = await checkClaims(list.entries);
 const unproven = await report(claims, held, list.entries);
 if (args['proof-only']) process.exit(unproven ? 1 : 0);
 
-const sources = [];
-const skills = [];
-const sites = [];
-let versions = 0;
+// every repo with skills, in the index's order: the list's companies, then directory, then community
+const repos = [];
 
-// each repo has its own clone, so a few can be read at once. the index keeps the list's order
+// each repo has its own clone, so a few can be read at once
 const official = claims.filter((c) => c.ok);
 const read = await mapLimit(official, CLONES, ({ company, r }) => repoSkills(r, company));
 for (const [i, { company, r, proof }] of official.entries()) {
   const { found, others } = read[i];
-  const source = sources.push({ kind: 'company', company: company.company, repo: r.repo.toLowerCase(), state: r.state, proof, ...(others.length && { others }) }) - 1;
-  for (const s of found) skills.push({ source, ...s });
-  versions += found.reduce((n, s) => n + s.versions.length, 0);
+  repos.push({ source: { kind: 'company', company: company.company, repo: r.repo.toLowerCase(), state: r.state, proof, ...(others.length && { others }) }, found });
   console.error(`${r.repo}: ${found.length} skills${others.length ? `, left out ${others.length} plugins by others (${others.map(([, by]) => by).join(', ')})` : ''}`);
 }
 
 // repos nobody on the list claims. one that can't be read tonight is left out, it doesn't stop the build
-const [directory, community] = await Promise.all([directoryRepos(list.directories ?? [], claimed), communityRepos(list.community, claimed)]);
-const extra = [...directory, ...community];
-const more = await mapLimit(extra, CLONES, (e) =>
-  repoSkills({ repo: e.repo }, { company: e.company }).catch((err) => {
-    console.error(`${e.repo}: left out (${firstLine(err)})`);
-    return undefined;
-  }),
-);
-const left = { directory: 0, community: 0 };
+const extra = await unclaimedRepos();
+const more = await mapLimit(extra, CLONES, async (e) => {
+  try {
+    const { found } = await repoSkills({ repo: e.repo }, { company: e.company });
+    // said as each one finishes: a few hundred repos are most of an hour the first time
+    console.error(`${e.repo}: ${found.length ? `${found.length} skills` : 'no skills'} (${e.kind})`);
+    return found;
+  } catch (err) {
+    // git asks for a login when a repo is private or gone, and there's nobody here to type one
+    const why = firstLine(err);
+    console.error(`${e.repo}: left out (${/could not read Username/.test(why) ? 'private or gone' : why})`);
+    return [];
+  }
+});
+const total = { directory: 0, community: 0 };
+const empty = { directory: 0, community: 0 };
 for (const [i, e] of extra.entries()) {
-  const got = more[i];
-  if (!got?.found.length) {
-    if (got) console.error(`${e.repo}: no skills`);
-    left[e.kind]++;
+  total[e.kind]++;
+  if (!more[i].length) {
+    empty[e.kind]++;
     continue;
   }
-  const source = sources.push({ kind: e.kind, company: e.company, repo: e.repo, state: e.state, proof: e.proof, ...(e.community && { community: e.community }) }) - 1;
-  for (const s of got.found) skills.push({ source, ...s });
-  versions += got.found.reduce((n, s) => n + s.versions.length, 0);
-  console.error(`${e.repo}: ${got.found.length} skills (${e.kind})`);
+  repos.push({ source: { kind: e.kind, company: e.company, repo: e.repo, state: e.state, proof: e.proof, ...(e.community && { community: e.community }) }, found: more[i] });
 }
-console.error(`${directory.length - left.directory} of ${directory.length} directory repos and ${community.length - left.community} of ${community.length} community repos have skills`);
+console.error(`${total.directory - empty.directory} of ${total.directory} directory repos and ${total.community - empty.community} of ${total.community} community repos have skills`);
 
+const sites = [];
 for (const company of list.entries) {
   if (company.index && !held.has(company.company)) sites.push(await siteIndex(company, company.index));
 }
+
+// a checker opens the whole index, so it has a size limit (src/skills/budget.ts), and the community
+// repos have a share of it (max_mib on the list). the ones that don't fit are left out, least starred
+// first. the reported list is weighed whole: what gets taken out of it below only makes it smaller
+const room = INDEX_BUDGET - bytes({ sites, bad: badList }) - 1024;
+const share = (list.community?.max_mib ?? 0) * 1024 * 1024;
+const weights = repos.map(({ source, found }) => ({ kind: source.kind, stars: source.community?.stars ?? 0, bytes: weight(source, found) }));
+const keep = withinBudget(weights, room, share);
+if (!keep) {
+  console.error(`the company and directory repos alone are over the index's ${mib(INDEX_BUDGET)} MiB (INDEX_BUDGET in src/skills/budget.ts)`);
+  process.exit(1);
+}
+
+const sources = [];
+const skills = [];
+let versions = 0;
+let full = 0;
+for (const [i, { source, found }] of repos.entries()) {
+  if (!keep[i]) {
+    console.error(`${source.repo}: left out, no room (${weights[i].stars} stars, ${found.length} skills, ${(weights[i].bytes / 1024).toFixed(0)} KiB)`);
+    full++;
+    continue;
+  }
+  const at = sources.push(source) - 1;
+  for (const s of found) skills.push({ source: at, ...s });
+  versions += found.reduce((n, s) => n + s.versions.length, 0);
+}
+if (full) console.error(`${full} community repos left out: they share ${mib(Math.min(share, room))} MiB of the index`);
 
 // a reported sample that is also a published version of a skill on the index is a mislabel, and a
 // file it shares with one proves nothing. neither goes in
@@ -139,9 +169,34 @@ const bad = indexBad(badList, new Set(skills.flatMap((s) => Object.values(s.file
 
 const index = { schema: INDEX_SCHEMA, built: new Date().toISOString(), sources, skills, sites, bad };
 const json = `${JSON.stringify(index)}\n`;
+// the weights above are a little generous, so this can't happen. if it does, yesterday's index stays up
+if (Buffer.byteLength(json) > INDEX_BUDGET) {
+  console.error(`the index came to ${mib(Buffer.byteLength(json))} MiB, over its ${mib(INDEX_BUDGET)} MiB`);
+  process.exit(1);
+}
 await writeFile(args.out, json);
 const reported = bad.reduce((n, b) => n + Object.keys(b.digests).length, 0);
-console.error(`${sources.length} repos, ${skills.length} skills, ${versions} versions, ${sites.length} sites, ${reported} reported skills, ${(json.length / 1024).toFixed(0)} KiB -> ${args.out}`);
+console.error(`${sources.length} repos, ${skills.length} skills, ${versions} versions, ${sites.length} sites, ${reported} reported skills, ${mib(Buffer.byteLength(json))} MiB -> ${args.out}`);
+
+function bytes(value) {
+  return Buffer.byteLength(JSON.stringify(value));
+}
+
+/** what a repo adds to the index: its source line and its skills, each with the position of its source */
+function weight(source, found) {
+  return bytes(source) + 1 + found.reduce((n, s) => n + bytes(s) + SOURCE_FIELD, 0);
+}
+
+function mib(n) {
+  return (n / 1024 / 1024).toFixed(1);
+}
+
+/** the directory repos, then the community repos. a repo a directory lists is a directory repo, whatever its topics say */
+async function unclaimedRepos() {
+  const directory = await directoryRepos(list.directories ?? [], claimed);
+  const community = await communityRepos(list.community, new Set([...claimed, ...directory.map((d) => d.repo)]));
+  return [...directory, ...community];
+}
 
 // ---- the claims: is each repo on the list really the company's? (docs/adr/0004)
 
