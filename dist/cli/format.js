@@ -30,8 +30,11 @@ export function formatVerdict(v, { evidence = true, level = false, from, width =
     const src = from ? c.dim(`  in ${from}`) : '';
     const head = `${label(v)}  ${c.bold(displayPurl(v.subject))}${src}${lvl}`;
     // a repo of skills reads better as a table. the file-and-line evidence is long there, so it waits for --details
-    if (evidence && v.skills && v.skills.length > 1)
-        return [head, ...skillTable(v, v.skills, level, width)].join('\n');
+    if (evidence && v.skills && v.skills.length > 1) {
+        // a marketplace is judged by who publishes it, and no row of the table says that
+        const about = v.subject.startsWith('plugin:') ? [...wrap(v.summary, width ? width - 3 : Infinity).map((l) => `  ${l}`), ''] : [];
+        return [head, ...about, ...skillTable(v, v.skills, level, width)].join('\n');
+    }
     if (evidence && v.parts)
         return [head, '', ...partRows(v.parts, width), ...(level ? ['', ...v.evidence.flatMap((e) => evidenceLine(e, width))] : [])].join('\n');
     const lines = [head, ...wrap(v.summary, width ? width - 3 : Infinity).map((l) => `  ${l}`)];
