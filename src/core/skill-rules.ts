@@ -100,6 +100,12 @@ function marketplace(f: SkillFacts, what: string, read: Decision | undefined): D
 
   // not the same as "not on the list": nobody looked
   if (!src && f.marketplace?.unchecked) return done('UNKNOWN', 'weak', "Can't confirm who publishes this plugin marketplace: the list of publishers couldn't be loaded.");
+  const aside = f.marketplace?.offBranch;
+  if (aside) {
+    // a plugin's hooks and servers have no fingerprint in the index, so there's no known version to match
+    ev.push({ check: 'source', result: 'warn', detail: `${aside.repo} is on the list, but this isn't its default branch. GitHub also serves pull requests and commits from forks under a repo's address` });
+    return done('UNKNOWN', 'weak', `Can't confirm this is ${aside.company}'s plugin marketplace. It was asked for by branch, tag or commit, and only the default branch of ${aside.repo} is known to be theirs. Add it without one.`);
+  }
   if (!src) {
     ev.push({ check: 'source', result: 'info', detail: `${what} is not on the list of publishers` });
     return done('UNKNOWN', 'weak', "Can't confirm who publishes this plugin marketplace. It isn't from a publisher on the list, which doesn't mean it's fake.");
@@ -261,9 +267,9 @@ function decideOne(r: SkillReport, local: boolean): SkillDecision {
     case 'vendored':
       ev.push({ check: 'source', result: 'info', detail: `${o.company} distributes it in ${o.repo}, but the plugin it's part of names ${o.by} as the author` });
       return done('UNKNOWN', 'weak', `It's in ${o.company}'s repo, but written by ${o.by}, so it isn't ${o.company}'s own skill. Only use it if you trust the author.`, `in ${o.company}'s repo, written by ${o.by}`);
-    case 'unlisted-commit':
-      ev.push({ check: 'source', result: 'warn', detail: `This commit isn't one we know in ${o.repo}. GitHub also serves commits from forks under the same address` });
-      return done('UNKNOWN', 'weak', `Can't confirm this commit is ${o.company}'s. Use their current version, or a commit from their history.`, `commit not in ${o.company}'s history`, treeUrl(o.repo, ''));
+    case 'unlisted-ref':
+      ev.push({ check: 'source', result: 'warn', detail: `Not a version we know in ${o.repo}, and not taken from its default branch. GitHub also serves pull requests and commits from forks under a repo's address` });
+      return done('UNKNOWN', 'weak', `Can't confirm this version is ${o.company}'s. It isn't in the history of ${o.repo}, and GitHub serves other people's pull requests and forks under the same address. Use the current version, without a branch, tag or commit.`, `not a version in ${o.company}'s history`, treeUrl(o.repo, ''));
     case 'unchecked':
       ev.push({ check: 'fingerprint', result: 'warn', detail: `Not compared with official skills: ${o.reason}` });
       return done('UNKNOWN', 'weak', "Can't confirm this skill is from an official source.", `not compared: ${o.reason}`);
@@ -281,7 +287,7 @@ const num = (n: number) => n.toLocaleString('en-US');
 
 /** the kind of source behind an origin. a site fingerprint is the company's own word */
 function kindOf(o: SkillReport['origin']): SourceKind | undefined {
-  if (o.match === 'site' || o.match === 'claims' || o.match === 'vendored' || o.match === 'unlisted-commit') return 'company';
+  if (o.match === 'site' || o.match === 'claims' || o.match === 'vendored' || o.match === 'unlisted-ref') return 'company';
   return 'kind' in o ? o.kind : undefined;
 }
 

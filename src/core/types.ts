@@ -311,8 +311,8 @@ export type SkillOrigin =
   | { match: 'claims'; company: string; repo?: string }
   /** in a company's repo, but inside a plugin whose manifest names someone else as the author */
   | { match: 'vendored'; company: string; repo: string; by: string }
-  /** a pinned commit in an official repo that isn't in its history: github serves fork commits under the parent's address */
-  | { match: 'unlisted-commit'; company: string; repo: string }
+  /** asked for by ref in a listed repo, and not files we know from its history. github serves pull requests and fork commits under the parent's address */
+  | { match: 'unlisted-ref'; company: string; repo: string }
   | { match: 'none'; sameNameAs?: { company: string; repo: string; path: string } }
   | { match: 'unchecked'; reason: string };
 
@@ -358,8 +358,12 @@ export interface SkillFacts {
   skills: SkillReport[];
   /** the source is there, but none of it could be read: it's on a host we can't read, or too big to download */
   unreadable?: { why: 'host'; host: string } | { why: 'size' };
-  /** asked about as a plugin marketplace. `source`: what the index knows the repo as, when it lists it. `unchecked`: the index couldn't be loaded */
-  marketplace?: { source?: IndexedSource; unchecked?: boolean };
+  /**
+   * asked about as a plugin marketplace. `source`: what the index knows the repo as, when it lists it.
+   * `unchecked`: the index couldn't be loaded. `offBranch`: the repo is listed, but it was asked for by
+   * ref, and only the default branch is the publisher's for certain
+   */
+  marketplace?: { source?: IndexedSource; unchecked?: boolean; offBranch?: IndexedSource };
   errors: string[];
 }
 
