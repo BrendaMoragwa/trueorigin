@@ -7,9 +7,9 @@
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#f4f1ea">
 <title>trueorigin - check that it's the official source</title>
-<meta name="description" content="Checks that a package, repo, website or agent skill is the official source, before you or your AI coding agent install it. Open source, no AI in the decision.">
+<meta name="description" content="Checks that a package, repo, website, agent skill, MCP server or plugin marketplace is the official source, before you or your AI coding agent install it. Open source, no AI in the decision.">
 <meta property="og:title" content="trueorigin - check that it's the official source">
-<meta property="og:description" content="Checks that a package, repo, website or agent skill is the official source, before you or your AI coding agent install it.">
+<meta property="og:description" content="Checks that a package, repo, website, agent skill, MCP server or plugin marketplace is the official source, before you or your AI coding agent install it.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://brendamoragwa.github.io/trueorigin/">
 <link rel="canonical" href="https://brendamoragwa.github.io/trueorigin/">
@@ -38,7 +38,7 @@
   <div class="wrap hero-grid">
     <div class="intro">
       <h1>Check that it's the official source before you install it.</h1>
-      <p>AI coding agents install packages and clone repos from names they sometimes make up. Attackers register those names, publish typosquats and push look-alike copies. trueorigin checks a package, repo, website or agent skill against the registries and GitHub, and tells you if it's the real one.</p>
+      <p>AI coding agents install packages and clone repos from names they sometimes make up. Attackers register those names, publish typosquats and push look-alike copies. trueorigin checks a package, repo, website, agent skill, MCP server or plugin marketplace against the registries and GitHub, and tells you if it's the real one.</p>
       <div class="cmd">
         <code><span class="dim">$</span> npm install -g trueorigin</code>
         <button type="button" class="copy" data-copy="npm install -g trueorigin">Copy</button>
@@ -92,7 +92,7 @@
   <div class="wrap split">
     <div class="sec-head">
       <h2>Answers</h2>
-      <p class="lead">One of four, with the evidence behind it and the real one when it's known. The exit code lets a script or CI job act on it.</p>
+      <p class="lead">One of six, with the evidence behind it and the real one when it's known. The exit code lets a script or CI job act on it.</p>
     </div>
     <div class="sec-body">
     <div class="table-scroll">
@@ -103,7 +103,7 @@
           <tr><th scope="row"><span class="tag maybe">CAN'T CONFIRM</span></th><td>No evidence either way. Only use it if you trust the author.</td><td><code>2</code></td></tr>
           <tr><th scope="row"><span class="tag bad">NOT OFFICIAL</span></th><td>A typosquat, fork, copy or impersonation.</td><td><code>3</code></td></tr>
           <tr><th scope="row"><span class="tag bad">DOESN'T EXIST</span></th><td>No such package or domain, often a name an AI made up.</td><td><code>3</code></td></tr>
-          <tr><th scope="row"><span class="tag bad">BLOCKED</span></th><td>A skill with a hidden or harmful part, from a publisher that can't be confirmed.</td><td><code>3</code></td></tr>
+          <tr><th scope="row"><span class="tag bad">BLOCKED</span></th><td>A skill with a hidden or harmful part from a publisher that can't be confirmed, or one reported as malicious.</td><td><code>3</code></td></tr>
           <tr><th scope="row"><span class="tag bad">NOT CHECKED</span></th><td>A skill that couldn't be read. Nothing is known about it, so it isn't installed.</td><td><code>3</code></td></tr>
         </tbody>
       </table>
@@ -132,7 +132,7 @@ trueorigin --block pip install -r requirements.txt</pre>
       <div>
         <dt>In Claude Code</dt>
         <dd>
-          <p>The plugin adds a hook that sees every install, clone and skill install before it runs. Fakes are denied and Claude is told the real one. A skill from a publisher that can't be confirmed waits for your OK.</p>
+          <p>The plugin adds a hook that sees every install, clone, skill, MCP server and plugin marketplace before it's added, and every skill again each time it's used. Fakes are denied and Claude is told the real one. A skill from a publisher that can't be confirmed waits for your OK. One setting picks how strict it is: <code>note</code>, <code>ask</code> or <code>official-only</code>.</p>
 <pre class="snip">/plugin install trueorigin --marketplace BrendaMoragwa/trueorigin</pre>
         </dd>
       </div>
@@ -167,14 +167,16 @@ repo <b>axios/axios</b>     says  "I am package axios", not the look-alike
         <li>Signed build provenance, verified by deps.dev</li>
         <li>Typos and decoys of popular names, like <code>axois</code> or <code>real-axios</code></li>
         <li>Names a registry took down for malware</li>
+        <li>A new version without the signed build the ones before it had</li>
       </ul>
       <ul>
         <li>Brand-new names an AI may have made up</li>
         <li>Repo takeovers after an owner renames their account</li>
         <li>Look-alike domains and letters from other alphabets</li>
+        <li>MCP servers and plugin marketplaces, by the package, site or repo behind them</li>
       </ul>
     </div>
-    <p class="small">Packages on npm, PyPI, crates.io, NuGet and Maven Central. Any GitHub repo. Websites on any public domain. Agent skills from GitHub or a folder on disk.</p>
+    <p class="small">Packages on npm, PyPI, crates.io, NuGet and Maven Central. Any GitHub repo. Websites on any public domain. Agent skills and plugin marketplaces from GitHub or a folder on disk. MCP servers named in a command or a config file.</p>
     </div>
   </div>
 </section>
@@ -183,7 +185,7 @@ repo <b>axios/axios</b>     says  "I am package axios", not the look-alike
   <div class="wrap split">
     <div class="sec-head">
       <h2>Agent skills</h2>
-      <p class="lead">A copy of a well-known skill with one line changed looks just like the original. trueorigin compares each skill with the versions the company published, and reads skills from anyone else for hidden code and harmful instructions. It never runs a skill or saves it to disk.</p>
+      <p class="lead">A copy of a well-known skill with one line changed looks just like the original. trueorigin compares each skill with the versions the company published, and reads skills from anyone else for hidden code and harmful instructions. It checks again every time the skill is used. It never runs a skill or saves it to disk.</p>
     </div>
     <div class="sec-body">
 <pre class="term-static"><span class="dim">$</span> trueorigin check skill:someone/skill-collection
@@ -201,6 +203,36 @@ repo <b>axios/axios</b>     says  "I am package axios", not the look-alike
   <span class="b">Official versions:</span>
     mcp-builder     https://github.com/anthropics/skills/tree/HEAD/skills/mcp-builder
     webapp-testing  https://github.com/anthropics/skills/tree/HEAD/skills/webapp-testing</pre>
+
+    <h3>Where the official list comes from</h3>
+    <p>Nobody signs off on a source by hand. A repo gets on the list by proof a stranger can check, and the list says which kind of proof it has.</p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th scope="col">Source</th><th scope="col">How it gets on the list</th><th scope="col">Answer</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Company</th><td>The company's own website names the repo, and the repo's owner is a GitHub organization verified for the company's domain.</td><td><span class="tag ok">OFFICIAL</span></td></tr>
+          <tr><th scope="row">Directory</th><td>A public plugin directory points at the repo. Today that is Anthropic's.</td><td><span class="tag ok">OFFICIAL</span>, one-way proof</td></tr>
+          <tr><th scope="row">Community</th><td>A well-known skills repo that nobody vouches for. It is named, with its age and stars, and never called official.</td><td><span class="tag maybe">CAN'T CONFIRM</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small">64 companies and 86 repos as of December 2026, and about 190 repos from the directory. The list is rebuilt every night and signed, and a copy without the signature is refused. 220 skills reported as malicious are blocked by fingerprint, whatever they are renamed to.</p>
+
+    <h3>Every time a skill is used</h3>
+    <p>Installing is one moment, and the skill sits on disk for months after it. In Claude Code the hook reads the folder again on each use and compares it with what it saw before.</p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th scope="col">What it finds</th><th scope="col">What happens</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">An official skill</th><td>It loads. Nothing is said.</td></tr>
+          <tr><th scope="row">The files you allowed, unchanged</th><td>It loads, and the AI is told to treat its instructions as untrusted.</td></tr>
+          <tr><th scope="row">An update that only changes wording</th><td>It loads with the same note.</td></tr>
+          <tr><th scope="row">An update that reaches further</th><td>You're asked first and told what is new: a script, a program it runs, a place it sends data.</td></tr>
+          <tr><th scope="row">A hidden or harmful part</th><td>Refused.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small">Replayed on public data: of 78 poisoned updates, 11 are refused and 58 ask you first. 9 load with only the note, and those are the ones still to close. Real updates to official skills ask about 3 times in 100.</p>
 
     <h3>Accuracy of the content checks</h3>
     <p>Measured on two public datasets of labelled skills. Blocked is what the hook denies; flagged also counts warnings.</p>
@@ -226,7 +258,7 @@ repo <b>axios/axios</b>     says  "I am package axios", not the look-alike
   <div class="wrap two">
     <div>
       <h2>Privacy</h2>
-      <p>Only the name being checked is sent, to public registries and GitHub. No account, no telemetry. Skill files are read in memory and never run, saved or shown to your AI. Answers are cached locally for up to 6 hours.</p>
+      <p>Only the name being checked is sent, to public registries and GitHub. No account, no telemetry. Skill files are read in memory and never run, saved or shown to your AI. Answers are cached locally for up to 6 hours, and the record of skills you allowed stays on your machine.</p>
       <p class="small"><a href="https://github.com/BrendaMoragwa/trueorigin/blob/main/PRIVACY.md">Privacy policy</a> &middot; <a href="https://github.com/BrendaMoragwa/trueorigin/blob/main/SECURITY.md">Security policy</a></p>
     </div>
     <div>
