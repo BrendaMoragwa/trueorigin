@@ -9,7 +9,7 @@
     {
       "name": "trueorigin",
       "description": "Blocks installs, clones and install scripts that aren't from the official source, and gives Claude tools to check a package, repo or website first.",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "category": "security",
       "source": {
         "source": "github",
