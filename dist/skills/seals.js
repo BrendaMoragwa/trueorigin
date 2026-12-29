@@ -92,6 +92,15 @@ export class Seals {
         this.data.checked[digest] = [from, today(), ...(name ? [name] : [])];
         this.dirty = true;
     }
+    /** what was being checked when this fingerprint passed: skill:owner/repo, or a folder */
+    from(digest) {
+        return this.has(digest) ? text(this.data.checked[digest][0]) : undefined;
+    }
+    /** the same, for the newest skill of this name */
+    fromNamed(name) {
+        // entries keep the order they were added in
+        return text(Object.values(this.data.checked).filter((c) => c[2] === name).at(-1)?.[0]);
+    }
     /** a skill of this name passed the install check at some point, whatever its files were */
     named(name) {
         return Object.values(this.data.checked).some((c) => c[2] === name);
@@ -106,7 +115,7 @@ export class Seals {
     setFolder(path, next) {
         const was = this.folder(path);
         // the same fingerprints, with nothing pending and nothing new to keep: nothing to write
-        if (was && was.digest === next.digest && was.sealed === next.sealed && !was.asked && !next.asked && was.kept === next.kept)
+        if (was && was.digest === next.digest && was.sealed === next.sealed && !was.asked && !next.asked && was.kept === next.kept && was.source === next.source && was.official === next.official)
             return;
         this.data.folders[path] = next;
         this.dirty = true;
@@ -147,6 +156,8 @@ export class Seals {
     }
 }
 const today = () => new Date().toISOString().slice(0, 10);
+// the mac says trueorigin wrote the record, not which version of it did
+const text = (v) => (typeof v === 'string' ? v : undefined);
 const mac = (body, key) => createHmac('sha256', key).update(body).digest('hex');
 /** the json behind a valid mac line, or undefined */
 function opened(text, key) {

@@ -52,7 +52,12 @@ export async function claudeCodeHook(engine, input, opts = {}) {
     const found = await (typed ? typedSkill(input, opts.home) : targets(input, opts.home));
     if (!found?.inputs.length)
         return undefined;
-    const results = await verifyInTime(await engine(), found.inputs, opts.deadlineMs ?? DEADLINE_MS);
+    // one deadline for everything this call looks up
+    const until = Date.now() + (opts.deadlineMs ?? DEADLINE_MS);
+    const checker = await engine();
+    const results = await verifyInTime(checker, found.inputs, until - Date.now());
+    // a changed skill is compared with the repo it came from, in whatever time is left (skill-source.ts)
+    const check = async (input) => (until > Date.now() ? (await verifyInTime(checker, [input], until - Date.now()))[0] : undefined);
     const seals = found.inputs.some(isSkill) ? await openSeals(opts) : undefined;
     const denied = new Map();
     const asked = [];
@@ -79,7 +84,7 @@ export async function claudeCodeHook(engine, input, opts = {}) {
             if (stops(r))
                 deny(STOPPED[answerFor(r)] ?? 'fake', describe(r));
             else if (loading) {
-                const answer = await atLoad(r, { name: found.name, folder: input.slice('skill:'.length), typed, ...(opts.policy && { policy: opts.policy }) }, seals);
+                const answer = await atLoad(r, { name: found.name, folder: input.slice('skill:'.length), typed, check, ...(opts.policy && { policy: opts.policy }) }, seals);
                 if (answer.say === 'refuse')
                     deny('policy', answer.text);
                 else if (answer.say !== 'nothing')
