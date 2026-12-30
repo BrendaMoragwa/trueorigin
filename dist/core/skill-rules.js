@@ -95,7 +95,7 @@ function marketplace(f, what, read) {
     });
     // not the same as "not on the list": nobody looked
     if (!src && f.marketplace?.unchecked)
-        return done('UNKNOWN', 'weak', "Can't confirm who publishes this plugin marketplace: the list of publishers couldn't be loaded.");
+        return done('UNKNOWN', 'weak', `Can't confirm who publishes this plugin marketplace: ${noList(f.marketplace.unchecked)}`);
     const aside = f.marketplace?.offBranch;
     if (aside) {
         // a plugin's hooks and servers have no fingerprint in the index, so there's no known version to match
@@ -270,7 +270,7 @@ function decideOne(r, local) {
             return done('UNKNOWN', 'weak', `Can't confirm this version is ${o.company}'s. It isn't in the history of ${o.repo}, and GitHub serves other people's pull requests and forks under the same address. Use the current version, without a branch, tag or commit.`, `not a version in ${o.company}'s history`, treeUrl(o.repo, ''));
         case 'unchecked':
             ev.push({ check: 'fingerprint', result: 'warn', detail: `Not compared with official skills: ${o.reason}` });
-            return done('UNKNOWN', 'weak', "Can't confirm this skill is from an official source.", `not compared: ${o.reason}`);
+            return done('UNKNOWN', 'weak', `This skill couldn't be compared with the list of official and reported skills: ${noList(o)}`, `not compared: ${o.reason}`);
         case 'none':
             ev.push({ check: 'fingerprint', result: 'info', detail: "Doesn't match any skill from a company on the list" });
             if (o.sameNameAs)
@@ -283,6 +283,8 @@ function decideOne(r, local) {
 const lower = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 const num = (n) => n.toLocaleString('en-US');
 /** the kind of source behind an origin. a site fingerprint is the company's own word */
+// a failed download usually works the next time
+const noList = (n) => `${n.reason}. ${n.fix ?? 'Try again in a minute.'}`;
 function kindOf(o) {
     if (o.match === 'site' || o.match === 'claims' || o.match === 'vendored' || o.match === 'unlisted-ref')
         return 'company';

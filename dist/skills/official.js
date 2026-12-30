@@ -11,6 +11,8 @@ import { plainName } from './names.js';
 export { plainName };
 // 3: sources carry a kind (company, directory, community), and the index carries the known-bad fingerprints
 export const INDEX_SCHEMA = 3;
+/** named after the format, so a release never downloads a list it can't read (docs/adr/0006) */
+export const INDEX_FILE = `skills-index.v${INDEX_SCHEMA}.signed`;
 // below this, a shared name or a few shared lines is a coincidence, not a copy
 const COPY_THRESHOLD = 0.5;
 // a file in more official skills than this is boilerplate (LICENSE.txt), not evidence of copying

@@ -73,7 +73,7 @@ export async function claudeCodeHook(engine, input, opts = {}) {
     // can't confirm, or couldn't check: what happens is the policy's call
     const unconfirmed = (policy, item) => {
         if (policy === 'official-only')
-            deny('policy', item);
+            deny('policy', oneLine(item));
         else
             (policy === 'ask' ? asked : noted).push(item);
     };
@@ -88,7 +88,7 @@ export async function claudeCodeHook(engine, input, opts = {}) {
                 if (answer.say === 'refuse')
                     deny('policy', answer.text);
                 else if (answer.say !== 'nothing')
-                    (answer.say === 'ask' ? asked : noted).push(answer.text);
+                    (answer.say === 'ask' ? asked : noted).push({ name: found.name, facts: answer.facts });
             }
             else if (!isOfficial(r.verdict)) {
                 const policy = opts.policy ?? (skill ? 'ask' : 'note');
@@ -97,18 +97,18 @@ export async function claudeCodeHook(engine, input, opts = {}) {
                     for (const s of unconfirmedSkills(r))
                         seals?.add(s.digest, displayPurl(r.subject), s.name);
                 // a skill's summary already opens with what couldn't be confirmed, and goes on to what was found in it
-                unconfirmed(policy, `${displayPurl(r.subject)}: ${skill ? '' : 'no evidence it is the official source. '}${r.summary}`);
+                unconfirmed(policy, { name: displayPurl(r.subject), facts: [...(skill ? [] : ['no evidence it is the official source.']), r.summary] });
             }
             continue;
         }
-        const item = `${loading ? found.name : input}: trueorigin could not verify it (${r ? r.message : 'ran out of time'}).`;
+        const item = { name: loading ? found.name : input, facts: [`trueorigin could not verify it (${r ? r.message : 'ran out of time'}).`] };
         // offline is no reason to lock someone out of skills they already use, and no reason to wave one through either.
         // typed, there's no prompt to put it to the user with, so the agent is told
         if (loading)
             unconfirmed(opts.policy === 'official-only' ? 'official-only' : typed ? 'note' : 'ask', item);
         // a skill can be made too big or too slow to check on purpose, so a failed check never lets one in
         else if (skill)
-            deny('unread', r ? item : `${item} With trueorigin in front of the same command, the check has no time limit.`);
+            deny('unread', r ? oneLine(item) : `${oneLine(item)} With trueorigin in front of the same command, the check has no time limit.`);
         else
             unconfirmed(opts.policy ?? 'note', item);
     }
@@ -120,10 +120,10 @@ export async function claudeCodeHook(engine, input, opts = {}) {
     }
     // one prompt covers everything: what would only have been a note is listed with what's asked about
     if (asked.length) {
-        const [head, tail] = loading ? ['trueorigin needs your say on this skill:', 'Allow only if you trust it.'] : ['trueorigin could not confirm these are official sources:', 'Allow only if you trust them.'];
-        return say.ask(lines(head, [...asked, ...noted], typed ? 'If you did update it, type the command again to load it.' : tail));
+        const tail = typed ? 'If you did update it, type the command again to load it.' : 'Allow this only if you trust where it comes from.';
+        return say.ask(prompt([...asked, ...noted], loading ? 'Skill: ' : '', tail));
     }
-    return noted.length ? say.note(lines('trueorigin notes:', noted)) : undefined;
+    return noted.length ? say.note(lines('trueorigin notes:', noted.map(oneLine))) : undefined;
 }
 const TOOL = {
     deny: (reason) => decision({ permissionDecision: 'deny', permissionDecisionReason: reason }),
@@ -220,6 +220,19 @@ function describe(v) {
     // some summaries already name the real one ("The official source is ...")
     const official = canonical && !v.summary.toLowerCase().includes(canonical.toLowerCase()) ? ` Official source: ${canonical}.` : '';
     return `${displayPurl(v.subject)}: ${v.summary}${official}`;
+}
+const oneLine = ({ name, facts }) => `${name}: ${facts.join(' ')}`;
+// what the user reads before saying yes or no. claude code shows it as plain text, so the layout is
+// line breaks: a block per source and a line per fact. these two start a line of their own
+const NEW_LINE = / (?=Nothing hidden or harmful was found |New in this version: )/;
+const PREFIXES = [['skill:', 'Skill: '], ['plugin:', 'Plugin marketplace: ']];
+function prompt(items, label, tail) {
+    const title = (name) => {
+        const [prefix, words] = PREFIXES.find(([p]) => name.startsWith(p)) ?? ['', label];
+        return words + name.slice(prefix.length);
+    };
+    const blocks = items.map(({ name, facts }) => [title(name), ...facts.flatMap((f) => f.split(NEW_LINE)).map((f) => `- ${f.replace(/^(?!trueorigin)[a-z]/, (ch) => ch.toUpperCase())}`)].join('\n'));
+    return ['trueorigin: please review before you allow this', ...blocks, tail].join('\n\n');
 }
 const lines = (head, items, tail) => [head, ...items.map((i) => `- ${i}`), ...(tail ? [tail] : [])].join('\n');
 function decision(fields) {

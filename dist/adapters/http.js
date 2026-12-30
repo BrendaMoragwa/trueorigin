@@ -62,20 +62,20 @@ export class FetchHttpClient {
         this.fetchFn = opts.fetch ?? fetch;
         this.githubToken = opts.githubToken;
     }
-    get(url, maxBytes) {
+    get(url, maxBytes, timeoutMs) {
         // dedupe: e.g. several deps pointing at the same repo
         let p = this.inflight.get(url);
         if (!p) {
-            p = this.load(url, maxBytes).finally(() => this.inflight.delete(url));
+            p = this.load(url, maxBytes, timeoutMs).finally(() => this.inflight.delete(url));
             this.inflight.set(url, p);
         }
         return p;
     }
-    async load(url, maxBytes) {
+    async load(url, maxBytes, timeoutMs) {
         const cached = await this.opts.cache?.get(url);
         if (cached)
             return cached;
-        const result = await this.fetchRetrying(new URL(url), maxBytes);
+        const result = await this.fetchRetrying(new URL(url), maxBytes, timeoutMs);
         if (result.status === 200 || result.status === 404) {
             await this.opts.cache?.set(url, result, result.status === 200 ? TTL_OK : TTL_MISS);
         }
@@ -93,14 +93,29 @@ export class FetchHttpClient {
         const drop = async (res) => void (await res.body?.cancel());
         return (await this.retrying(() => this.fetchFollowing(new URL(url), drop))).status;
     }
-    fetchRetrying(url, maxBytes = this.opts.maxBytes ?? 8 * 1024 * 1024) {
+    fetchRetrying(url, maxBytes = this.opts.maxBytes ?? 8 * 1024 * 1024, timeoutMs) {
         const read = async (res) => (await readCapped(res, maxBytes)).toString('utf8');
-        return this.retrying(() => this.fetchFollowing(url, read));
+        // a long timeout leaves no time for a second try
+        return this.retrying(() => this.fetchFollowing(url, read, timeoutMs), timeoutMs === undefined ? brokeOff : dropped);
     }
-    async retrying(once) {
+    async retrying(once, again = brokeOff) {
         const delays = this.opts.retryDelaysMs ?? RETRY_DELAYS_MS;
+        let failed = false;
         for (let attempt = 0;; attempt++) {
-            const { retryAfterMs, ...res } = await once();
+            let got;
+            try {
+                got = await once();
+            }
+            catch (e) {
+                // one retry, so a blip doesn't end as "could not verify" and offline stays quick
+                if (failed || !again(e))
+                    throw e;
+                failed = true;
+                await sleep(delays[0] ?? 0);
+                attempt--; // the blip shouldn't use up one of the 429 waits
+                continue;
+            }
+            const { retryAfterMs, ...res } = got;
             const delay = delays[attempt];
             if (!RETRY_STATUS.has(res.status) || delay === undefined)
                 return res;
@@ -111,8 +126,8 @@ export class FetchHttpClient {
             await sleep(wait);
         }
     }
-    async fetchFollowing(start, read) {
-        const timeoutMs = this.opts.timeoutMs ?? 10_000;
+    // the timeout covers the body too, so something big needs a longer one
+    async fetchFollowing(start, read, timeoutMs = this.opts.timeoutMs ?? 10_000) {
         let url = start;
         for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
             assertAllowed(url, this.opts.rdapHosts); // check every hop, not just the first url
@@ -184,6 +199,9 @@ export class FetchHttpClient {
         return h;
     }
 }
+// fetch throws a TypeError for connection errors, node:https an error code
+const dropped = (e) => e instanceof TypeError || (e instanceof Error && /^(?:ECONN|ENOTFOUND|EAI_AGAIN|EPIPE|ETIMEDOUT)/.test(String(e.code)));
+const brokeOff = (e) => dropped(e) || (e instanceof Error && e.name === 'TimeoutError');
 /** Retry-After as seconds or an http date, in ms */
 function retryAfter(header) {
     if (!header)

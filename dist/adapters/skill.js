@@ -11,13 +11,26 @@ import { seal } from '../skills/fingerprint.js';
 import { frontMatter } from '../skills/frontmatter.js';
 import { inspect } from '../skills/hidden.js';
 import { KNOWN_BAD_RULE } from '../skills/known-bad.js';
-import { offBranch, parseIndex, plainName, sourceOf } from '../skills/official.js';
+import { INDEX_FILE, offBranch, OfficialSkills, parseIndex, plainName, sourceOf } from '../skills/official.js';
 import { INDEX_KEYS, openSigned } from '../skills/signature.js';
 /** rebuilt every night from verified-sources.json, so a newly listed company needs no release */
-export const SKILL_INDEX_URL = 'https://raw.githubusercontent.com/BrendaMoragwa/trueorigin/skill-index/skills-index.signed';
+export const SKILL_INDEX_URL = `https://raw.githubusercontent.com/BrendaMoragwa/trueorigin/skill-index/${INDEX_FILE}`;
 // compressed. the biggest skill monorepos are a few hundred MB
 const MAX_DOWNLOAD = 512 * 1024 * 1024;
 const TOO_LARGE = 'the repo is too large to read in full';
+// about 7 MB on the wire. long enough for a slow connection, and it leaves the hook half its time
+const INDEX_TIMEOUT_MS = 25_000;
+// usually left over from a test, and waiting won't fix it
+const OWN_LIST = { reason: "TRUEORIGIN_SKILL_INDEX is set, and the list it points at can't be used", fix: 'Unset it to use the published list.' };
+// the build no longer writes this release's format (docs/adr/0006)
+const OLD_FORMAT = { reason: 'this version of trueorigin is too old for the list', fix: 'Update trueorigin.' };
+/** the published list is gone from the address this release asks for */
+export class ListRetired extends Error {
+    name = 'ListRetired';
+    constructor() {
+        super('the list of official skills is no longer published in the format this version reads');
+    }
+}
 /**
  * loads the index once per process. the published one has to carry trueorigin's signature.
  * TRUEORIGIN_SKILL_INDEX points at an index of your own (a file or a url: offline, tests), which is taken as it is
@@ -31,6 +44,10 @@ export class SkillIndex {
         this.http = http;
         this.location = location;
         this.keys = keys;
+    }
+    /** the environment chose this list, not us */
+    get fromEnv() {
+        return this.location === process.env.TRUEORIGIN_SKILL_INDEX;
     }
     load() {
         this.loading ??= this.fetch().catch((e) => {
@@ -47,7 +64,9 @@ export class SkillIndex {
     }
     async download() {
         // far bigger than an api answer. the build keeps it under this (skills/budget.ts)
-        const r = await this.http.get(this.location, INDEX_MAX_BYTES);
+        const r = await this.http.get(this.location, INDEX_MAX_BYTES, INDEX_TIMEOUT_MS);
+        if (r.status === 404 && this.location === SKILL_INDEX_URL)
+            throw new ListRetired();
         if (r.status !== 200)
             throw new Error(`the list of official skills returned ${r.status}`);
         return r.body;
@@ -93,19 +112,26 @@ export class SkillAdapter {
                 throw e;
             return { ...facts, exists: true, unreadable: { why: 'size' } };
         }
+        let missing = { reason: 'the list could not be loaded' };
         const official = await this.index.load().catch((e) => {
+            if (this.index.fromEnv)
+                missing = OWN_LIST;
+            else if (e instanceof ListRetired)
+                missing = OLD_FORMAT;
+            else if (e instanceof Error && e.name === 'TimeoutError')
+                missing = { reason: 'the list took too long to download' };
             facts.errors.push(`couldn't load the list of official skills: ${e instanceof Error ? e.message : String(e)}`);
             return undefined;
         });
         if (s.plugins) {
             const listed = repo && official?.sourceFor(repo);
             // the list vouches for a repo's default branch. anything else under its address may be someone else's
-            facts.marketplace = !listed ? (official ? {} : { unchecked: true }) : offBranch(s.version) ? { offBranch: sourceOf(listed) } : { source: sourceOf(listed) };
+            facts.marketplace = !listed ? (official ? {} : { unchecked: missing }) : offBranch(s.version) ? { offBranch: sourceOf(listed) } : { source: sourceOf(listed) };
         }
         const from = repo && (s.version ? { repo, ref: s.version } : { repo });
         const parts = divide(tree, new Set(folders));
         for (const folder of folders)
-            facts.skills.push(report(tree, folder, parts.get(folder), mdAt.get(folder), official, from, facts.errors));
+            facts.skills.push(report(tree, folder, parts.get(folder), mdAt.get(folder), official ?? missing, from, facts.errors));
         return facts;
     }
     // `--skill a b c` checks one repo three times at once: share the download while it's in flight.
@@ -281,6 +307,7 @@ function selectSkills(tree, mdAt, wanted) {
     const named = (f) => frontMatter(tree.files.get(mdAt.get(f)).toString('utf8')).fields.get('name') ?? '';
     return folders.filter((f) => plainName(posix.basename(f)) === plain || plainName(named(f)) === plain);
 }
+/** `official` is the list, or why there isn't one */
 function report(tree, folder, part, mdAt, official, from, errors) {
     const cut = folder ? folder.length + 1 : 0;
     const skill = emptySkill();
@@ -300,12 +327,12 @@ function report(tree, folder, part, mdAt, official, from, errors) {
     // the skill's own files: what's inside an archive is already part of the archive's bytes
     const own = new Map([...skill.files].filter(([p]) => !p.includes('!/')));
     // a sample from a list of reported skills. one matching file is enough, so even half a skill can match
-    const bad = official?.knownBad(own, skill.links);
+    const bad = official instanceof OfficialSkills ? official.knownBad(own, skill.links) : undefined;
     if (bad)
         found.findings.unshift({ rule: KNOWN_BAD_RULE, kind: 'harmful', what: `Matches a skill reported as malicious: ${bad.name} (${bad.source})`, file: bad.file ?? 'SKILL.md', more: 0 });
     let origin;
     try {
-        origin = official ? official.match({ skill, fm, name, ...(skillMd !== undefined && { skillMd }) }, from && { ...from, path: folder }) : { match: 'unchecked', reason: 'the list of official skills could not be loaded' };
+        origin = official instanceof OfficialSkills ? official.match({ skill, fm, name, ...(skillMd !== undefined && { skillMd }) }, from && { ...from, path: folder }) : { match: 'unchecked', ...official };
     }
     catch (e) {
         errors.push(`comparing ${name} failed: ${e instanceof Error ? e.message : String(e)}`);
