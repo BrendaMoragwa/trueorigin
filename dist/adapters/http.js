@@ -56,9 +56,11 @@ export class FetchHttpClient {
     opts;
     inflight = new Map();
     fetchFn;
+    githubToken;
     constructor(opts = {}) {
         this.opts = opts;
         this.fetchFn = opts.fetch ?? fetch;
+        this.githubToken = opts.githubToken;
     }
     get(url, maxBytes) {
         // dedupe: e.g. several deps pointing at the same repo
@@ -114,11 +116,14 @@ export class FetchHttpClient {
         let url = start;
         for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
             assertAllowed(url, this.opts.rdapHosts); // check every hop, not just the first url
-            const res = await this.fetchFn(url, {
-                headers: this.headers(url),
-                redirect: 'manual',
-                signal: AbortSignal.timeout(timeoutMs),
-            });
+            const headers = this.headers(url);
+            const res = await this.fetchFn(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
+            // expired or revoked. everything asked for is public, so carry on at the lower limit without it
+            if (res.status === 401 && headers.authorization) {
+                await res.body?.cancel();
+                this.githubToken = undefined;
+                continue;
+            }
             const location = res.headers.get('location');
             if (res.status >= 300 && res.status < 400 && location) {
                 await res.body?.cancel();
@@ -173,8 +178,8 @@ export class FetchHttpClient {
         // never send the token anywhere but the github api
         if (url.hostname === 'api.github.com') {
             h.accept = 'application/vnd.github+json';
-            if (this.opts.githubToken)
-                h.authorization = `Bearer ${this.opts.githubToken}`;
+            if (this.githubToken)
+                h.authorization = `Bearer ${this.githubToken}`;
         }
         return h;
     }
@@ -227,7 +232,7 @@ export async function getJson(http, url) {
     if (r.status === 404)
         return undefined;
     if (r.status === 403 || r.status === 429)
-        throw new HttpError(`Rate limited by ${new URL(url).hostname}${url.includes('api.github.com') ? ' (set GITHUB_TOKEN to raise the limit)' : ''}`, r.status);
+        throw new HttpError(`Rate limited by ${new URL(url).hostname}`, r.status);
     if (r.status !== 200)
         throw new HttpError(`${new URL(url).hostname} returned ${r.status}`, r.status);
     try {

@@ -8,9 +8,8 @@
             "type": "command",
             "command": "node",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/dist/cli/index.js",
-              "hook",
-              "claude-code"
+              "${CLAUDE_PLUGIN_ROOT}/dist/plugin.js",
+              "hook"
             ],
             "timeout": 60
           }
@@ -24,9 +23,8 @@
             "type": "command",
             "command": "node",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/dist/cli/index.js",
-              "hook",
-              "claude-code"
+              "${CLAUDE_PLUGIN_ROOT}/dist/plugin.js",
+              "hook"
             ],
             "timeout": 60
           }
@@ -41,9 +39,8 @@
             "type": "command",
             "command": "node",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/dist/cli/index.js",
-              "hook",
-              "claude-code"
+              "${CLAUDE_PLUGIN_ROOT}/dist/plugin.js",
+              "hook"
             ],
             "timeout": 10
           }

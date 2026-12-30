@@ -82,7 +82,7 @@ const REPO_RULES = [
             // a name that points at another project is the thing to know before using this, proven or not
             const la = v.f.lookalikeOf;
             const doubt = la ? ` Its name ${la.exact ? 'is the same as' : 'is close to'} ${REGISTRY_LABEL[la.registry]} ${q(la.name)}, whose source is listed as ${repoDisplay(la.officialRepo)}, so check that this is the repo you meant.` : '';
-            return out('UNKNOWN', 'weak', `GitHub's API limit was reached, so ${missed} couldn't be checked.${known.length ? ` What could be: ${known.join(', and ')}.` : ''}${doubt} Set GITHUB_TOKEN to raise the limit, or try again in an hour.`, ev);
+            return out('UNKNOWN', 'weak', `GitHub's API limit was reached, so ${missed} couldn't be checked.${known.length ? ` What could be: ${known.join(', and ')}.` : ''}${doubt} Try again in an hour.`, ev);
         },
     },
     {

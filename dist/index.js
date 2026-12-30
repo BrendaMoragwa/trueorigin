@@ -20,9 +20,8 @@ export { displayPurl } from './core/purl.js';
 export { InputError, parseSubject } from './core/subject.js';
 export function createTrueOrigin(opts = {}) {
     const cache = opts.cache === false ? new MemoryCache() : opts.cache === true || opts.cache === undefined ? new FileCache() : opts.cache;
-    const token = opts.githubToken ?? process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
     const rdapHosts = new Set();
-    const http = opts.http ?? new FetchHttpClient({ cache, rdapHosts, ...(token && { githubToken: token }) });
+    const http = opts.http ?? new FetchHttpClient({ cache, rdapHosts, ...(opts.githubToken && { githubToken: opts.githubToken }) });
     const npmRegistry = new NpmRegistry(http);
     const deps = new DepsDev(http);
     const gh = new GitHubApi(http);
