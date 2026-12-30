@@ -109,7 +109,7 @@ trueorigin: 0 ok, 0 warning(s), 1 blocked
 Stopped before running pip. Run `trueorigin check <name>` for details, or retry without --block.
 ```
 
-Set `GITHUB_TOKEN` if you check a lot of GitHub repos or websites, since the unauthenticated API limit is 60 requests/hour. Package and skill checks don't use that API. When the limit is hit during a repo check, trueorigin still asks the sources that have no limit (does the repo exist, which package names it as its source, does it have signed builds, is its name the name of a popular package that lives elsewhere) and the answer is CAN'T CONFIRM with a line saying what couldn't be checked: whether it's a fork, when it was created and who owns it. `TRUEORIGIN_MODE=block` makes `--block` the default.
+Set `GITHUB_TOKEN` if you check a lot of GitHub repos or websites, since the unauthenticated API limit is 60 requests/hour. The Claude Code plugin takes no token and doesn't read that variable. As a library, pass `githubToken`. A token GitHub refuses is dropped, and the check goes on at the lower limit. Package and skill checks don't use that API. When the limit is hit during a repo check, trueorigin still asks the sources that have no limit (does the repo exist, which package names it as its source, does it have signed builds, is its name the name of a popular package that lives elsewhere) and the answer is CAN'T CONFIRM with a line saying what couldn't be checked: whether it's a fork, when it was created and who owns it. `TRUEORIGIN_MODE=block` makes `--block` the default.
 
 ## Websites
 

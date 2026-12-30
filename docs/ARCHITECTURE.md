@@ -60,6 +60,8 @@ src/
     frontmatter.ts, names.ts, text.ts
   cli/        `check`, `scan`, the install wrapper (`trueorigin pip install ...`), `hook` and `mcp` entry points
   index.ts    wires adapters into the engine
+  plugin.ts   what the claude code plugin runs: `hook` and `mcp` only. it takes no github
+              token and ignores GITHUB_TOKEN. the plugin build starts from this file, so the install wrapper isn't in it
 plugin/      the claude code plugin: manifest, hooks and readme are in git; dist/, package.json, LICENSE and NOTICE are
              built by `npm run build:plugin` (scripts/build-plugin.mjs) and ignored. The release workflow builds the folder
              and, once a maintainer approves the job (the `plugin` environment), pushes it as the whole tree of the

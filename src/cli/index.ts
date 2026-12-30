@@ -4,14 +4,17 @@ import { parseArgs } from 'node:util';
 import type { TrueOrigin } from '../core/engine.js';
 import { exitCodeFor } from '../core/policy.js';
 import { InputError } from '../core/subject.js';
-import { claudeCodeHook, failureOutput, POLICIES, type HookInput, type HookOptions } from '../integrations/claude-hook.js';
 import { INSTALLERS, toolName } from '../integrations/commands.js';
 import { c, formatVerdict } from './format.js';
+import { hookPolicy, runHook } from './hook.js';
+
+const envToken = () => process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
 
 // everything else loads per command, so the hook doesn't load the engine for every `ls`
 const engine = async (cache: boolean, live = false): Promise<TrueOrigin> => {
   const onDownload = live && process.stderr.isTTY ? downloadLine() : undefined;
-  return (await import('../index.js')).createTrueOrigin({ cache, ...(onDownload && { onDownload }) });
+  const githubToken = envToken();
+  return (await import('../index.js')).createTrueOrigin({ cache, ...(githubToken && { githubToken }), ...(onDownload && { onDownload }) });
 };
 
 /** one line that updates, then clears. it says the files stay in memory: people want to know nothing lands on disk */
@@ -104,7 +107,7 @@ Exit codes
   3 not official, doesn't exist, blocked or not checked
 
 Environment
-  GITHUB_TOKEN           raises GitHub API limits (60 -> 5000 req/h)
+  GITHUB_TOKEN, GH_TOKEN raises GitHub API limits (60 -> 5000 req/h)
   TRUEORIGIN_MODE        set to "block" to make --block the default
   TRUEORIGIN_HOOK_POLICY what the hook does with a source it can't confirm: note (tell Claude),
                          ask (ask you) or official-only (refuse). Default: ask for skills,
@@ -131,9 +134,11 @@ async function main(argv: string[]): Promise<number> {
     case 'check':
     case 'scan':
       return check(cmd, rest, { json: has('--json'), details: has('-d', '--details'), quiet: has('-q', '--quiet'), cache });
-    case 'hook':
+    case 'hook': {
       if (rest[0] !== 'claude-code') break;
-      return hook({ ...hookPolicy(rest), cache });
+      const flag = rest.find((a) => a.startsWith('--policy='))?.slice('--policy='.length);
+      return runHook(() => engine(cache), hookPolicy(flag ?? process.env.TRUEORIGIN_HOOK_POLICY));
+    }
     case 'mcp': {
       const [{ McpServer, serveStdio }, e] = await Promise.all([import('../integrations/mcp.js'), engine(cache)]);
       await serveStdio(new McpServer(e, version()));
@@ -147,42 +152,6 @@ async function main(argv: string[]): Promise<number> {
   }
   process.stderr.write(`Unknown command: ${[cmd, ...rest.slice(0, 1)].join(' ')}\n\n${HELP}\n`);
   return 1;
-}
-
-// --policy=ask, TRUEORIGIN_HOOK_POLICY, or the plugin's "policy" setting, which reaches hooks as
-// CLAUDE_PLUGIN_OPTION_POLICY. the plugin's "default" leaves it unset
-function hookPolicy(args: readonly string[]): HookOptions {
-  const flag = args.find((a) => a.startsWith('--policy='))?.slice('--policy='.length);
-  const value = (flag ?? process.env.TRUEORIGIN_HOOK_POLICY ?? process.env.CLAUDE_PLUGIN_OPTION_POLICY)?.trim().toLowerCase();
-  if (!value || value === 'default') return {};
-  const policy = POLICIES.find((p) => p === value);
-  // a typo in a stricter setting shouldn't quietly relax it, so a value we don't know asks
-  if (!policy) process.stderr.write(`trueorigin hook: unknown policy "${value}", asking instead. Use ${POLICIES.join(', ')}.\n`);
-  return { policy: policy ?? 'ask' };
-}
-
-// always exits 0: exit 2 or a crash would read as a block (or a hook error) to Claude Code.
-// the actual decision goes in the JSON on stdout.
-async function hook(opts: HookOptions & { cache: boolean }): Promise<number> {
-  let out: string | undefined;
-  let event: string | undefined;
-  try {
-    const input = JSON.parse(await readStdin()) as HookInput;
-    event = input.hook_event_name;
-    out = await claudeCodeHook(() => engine(opts.cache), input, opts);
-  } catch (e) {
-    process.stderr.write(`trueorigin hook: ${e instanceof Error ? e.message : String(e)}\n`);
-    out = failureOutput(e instanceof Error ? e.message : 'unexpected error', opts, event);
-  }
-  // a check past the deadline may still be downloading: exit once the answer is out, not when it ends
-  await new Promise<void>((done) => process.stdout.write(out ? `${out}\n` : '', () => done()));
-  process.exit(0);
-}
-
-async function readStdin(): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString('utf8');
 }
 
 async function check(cmd: 'check' | 'scan', argv: string[], defaults: { json: boolean; details: boolean; quiet: boolean; cache: boolean }): Promise<number> {
@@ -225,6 +194,9 @@ async function check(cmd: 'check' | 'scan', argv: string[], defaults: { json: bo
     if (json) out.push(r);
     else process.stdout.write(`${formatVerdict(r, fmt)}\n\n`);
   }
+  // here and not in the answer itself: the plugin gives the same answer, and takes no token
+  const limited = results.some((r) => !(r instanceof Error) && r.evidence.some((x) => x.check === 'github' && x.result === 'warn'));
+  if (limited && !envToken()) process.stderr.write(`${c.dim("Set GITHUB_TOKEN to raise GitHub's limit from 60 to 5,000 requests an hour.")}\n`);
   if (json) process.stdout.write(`${JSON.stringify(out.length === 1 ? out[0] : out, null, 2)}\n`);
   return code;
 }

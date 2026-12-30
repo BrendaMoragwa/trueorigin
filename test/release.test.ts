@@ -150,7 +150,7 @@ describe('a repo check with github out of quota', () => {
   it('says what could not be checked, and what could, instead of a bare cannot confirm', () => {
     const d = decide({ ecosystem: 'github', name: 'me/pkg', input: 'me/pkg' }, repo({ apiUnavailable: { found: true }, identity: { registry: 'npm', name: 'pkg', via: 'package.json', status: 'confirmed' }, stars: 10 }));
     assert.equal(d.verdict, 'UNKNOWN');
-    assert.equal(d.summary, "GitHub's API limit was reached, so whether it's a fork, when it was created and who owns it couldn't be checked. What could be: npm \"pkg\" lists it as its source. Set GITHUB_TOKEN to raise the limit, or try again in an hour.");
+    assert.equal(d.summary, "GitHub's API limit was reached, so whether it's a fork, when it was created and who owns it couldn't be checked. What could be: npm \"pkg\" lists it as its source. Try again in an hour.");
     assert.ok(d.evidence.some((e) => e.check === 'github' && e.result === 'warn'));
     const bare = decide({ ecosystem: 'github', name: 'me/pkg', input: 'me/pkg' }, repo({ apiUnavailable: { found: false } }));
     assert.match(bare.summary, /so whether it exists, whether it's a fork/);
