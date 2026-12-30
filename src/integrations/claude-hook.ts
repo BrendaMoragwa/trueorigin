@@ -98,8 +98,8 @@ export async function claudeCodeHook(engine: () => TrueOrigin | Promise<TrueOrig
   const check: Check = async (input) => (until > Date.now() ? (await verifyInTime(checker, [input], until - Date.now()))[0] : undefined);
   const seals = found.inputs.some(isSkill) ? await openSeals(opts) : undefined;
   const denied = new Map<Denied, string[]>();
-  const asked: string[] = [];
-  const noted: string[] = [];
+  const asked: Item[] = [];
+  const noted: Item[] = [];
   const deny = (why: Denied, item: string) => {
     const items = denied.get(why);
     if (items) items.push(item);
@@ -107,8 +107,8 @@ export async function claudeCodeHook(engine: () => TrueOrigin | Promise<TrueOrig
   };
   const loading = found.kind === 'skill';
   // can't confirm, or couldn't check: what happens is the policy's call
-  const unconfirmed = (policy: Policy, item: string) => {
-    if (policy === 'official-only') deny('policy', item);
+  const unconfirmed = (policy: Policy, item: Item) => {
+    if (policy === 'official-only') deny('policy', oneLine(item));
     else (policy === 'ask' ? asked : noted).push(item);
   };
 
@@ -120,22 +120,22 @@ export async function claudeCodeHook(engine: () => TrueOrigin | Promise<TrueOrig
       else if (loading) {
         const answer = await atLoad(r, { name: found.name!, folder: input.slice('skill:'.length), typed, check, ...(opts.policy && { policy: opts.policy }) }, seals!);
         if (answer.say === 'refuse') deny('policy', answer.text);
-        else if (answer.say !== 'nothing') (answer.say === 'ask' ? asked : noted).push(answer.text);
+        else if (answer.say !== 'nothing') (answer.say === 'ask' ? asked : noted).push({ name: found.name!, facts: answer.facts });
       } else if (!isOfficial(r.verdict)) {
         const policy = opts.policy ?? (skill ? 'ask' : 'note');
         // this is what the user is about to let in. the seal is how a later load knows it's still the same
         if (policy !== 'official-only') for (const s of unconfirmedSkills(r)) seals?.add(s.digest, displayPurl(r.subject), s.name);
         // a skill's summary already opens with what couldn't be confirmed, and goes on to what was found in it
-        unconfirmed(policy, `${displayPurl(r.subject)}: ${skill ? '' : 'no evidence it is the official source. '}${r.summary}`);
+        unconfirmed(policy, { name: displayPurl(r.subject), facts: [...(skill ? [] : ['no evidence it is the official source.']), r.summary] });
       }
       continue;
     }
-    const item = `${loading ? found.name : input}: trueorigin could not verify it (${r ? r.message : 'ran out of time'}).`;
+    const item: Item = { name: loading ? found.name! : input, facts: [`trueorigin could not verify it (${r ? r.message : 'ran out of time'}).`] };
     // offline is no reason to lock someone out of skills they already use, and no reason to wave one through either.
     // typed, there's no prompt to put it to the user with, so the agent is told
     if (loading) unconfirmed(opts.policy === 'official-only' ? 'official-only' : typed ? 'note' : 'ask', item);
     // a skill can be made too big or too slow to check on purpose, so a failed check never lets one in
-    else if (skill) deny('unread', r ? item : `${item} With trueorigin in front of the same command, the check has no time limit.`);
+    else if (skill) deny('unread', r ? oneLine(item) : `${oneLine(item)} With trueorigin in front of the same command, the check has no time limit.`);
     else unconfirmed(opts.policy ?? 'note', item);
   }
   await seals?.save();
@@ -147,10 +147,10 @@ export async function claudeCodeHook(engine: () => TrueOrigin | Promise<TrueOrig
   }
   // one prompt covers everything: what would only have been a note is listed with what's asked about
   if (asked.length) {
-    const [head, tail] = loading ? ['trueorigin needs your say on this skill:', 'Allow only if you trust it.'] : ['trueorigin could not confirm these are official sources:', 'Allow only if you trust them.'];
-    return say.ask(lines(head, [...asked, ...noted], typed ? 'If you did update it, type the command again to load it.' : tail));
+    const tail = typed ? 'If you did update it, type the command again to load it.' : 'Allow this only if you trust where it comes from.';
+    return say.ask(prompt([...asked, ...noted], loading ? 'Skill: ' : '', tail));
   }
-  return noted.length ? say.note(lines('trueorigin notes:', noted)) : undefined;
+  return noted.length ? say.note(lines('trueorigin notes:', noted.map(oneLine))) : undefined;
 }
 
 // the two ways a skill gets used answer in different shapes. a tool call can be denied, put to the
@@ -266,6 +266,27 @@ function describe(v: Verdict): string {
   // some summaries already name the real one ("The official source is ...")
   const official = canonical && !v.summary.toLowerCase().includes(canonical.toLowerCase()) ? ` Official source: ${canonical}.` : '';
   return `${displayPurl(v.subject)}: ${v.summary}${official}`;
+}
+
+/** one source, and what's known about it, a sentence or two per fact */
+interface Item {
+  name: string;
+  facts: string[];
+}
+const oneLine = ({ name, facts }: Item): string => `${name}: ${facts.join(' ')}`;
+
+// what the user reads before saying yes or no. claude code shows it as plain text, so the layout is
+// line breaks: a block per source and a line per fact. these two start a line of their own
+const NEW_LINE = / (?=Nothing hidden or harmful was found |New in this version: )/;
+const PREFIXES = [['skill:', 'Skill: '], ['plugin:', 'Plugin marketplace: ']] as const;
+
+function prompt(items: readonly Item[], label: string, tail: string): string {
+  const title = (name: string) => {
+    const [prefix, words] = PREFIXES.find(([p]) => name.startsWith(p)) ?? ['', label];
+    return words + name.slice(prefix.length);
+  };
+  const blocks = items.map(({ name, facts }) => [title(name), ...facts.flatMap((f) => f.split(NEW_LINE)).map((f) => `- ${f.replace(/^(?!trueorigin)[a-z]/, (ch) => ch.toUpperCase())}`)].join('\n'));
+  return ['trueorigin: please review before you allow this', ...blocks, tail].join('\n\n');
 }
 
 const lines = (head: string, items: readonly string[], tail?: string): string => [head, ...items.map((i) => `- ${i}`), ...(tail ? [tail] : [])].join('\n');

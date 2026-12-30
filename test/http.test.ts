@@ -62,6 +62,52 @@ describe('http hardening', () => {
     await assert.rejects(http.get('https://raw.githubusercontent.com/a/b/HEAD/other.json'), /exceeded 1024/);
   });
 
+  it('takes a longer timeout for one request, which covers the body as well', async () => {
+    // half the body at once and the rest later, unless the request is given up on first
+    const text = (s: string) => new TextEncoder().encode(s);
+    const { fn } = fakeFetch((_, init) => new Response(new ReadableStream({
+      start(c) {
+        c.enqueue(text('ab'));
+        const rest = setTimeout(() => {
+          c.enqueue(text('cd'));
+          c.close();
+        }, 300);
+        init.signal!.addEventListener('abort', () => {
+          clearTimeout(rest);
+          c.error(init.signal!.reason);
+        });
+      },
+    })));
+    const http = new FetchHttpClient({ fetch: fn, timeoutMs: 30 });
+    await assert.rejects(http.get('https://api.deps.dev/v3/slow'), { name: 'TimeoutError' });
+    assert.equal((await http.get('https://api.deps.dev/v3/slow', undefined, 20_000)).body, 'abcd');
+  });
+
+  it('tries once more when the connection breaks off, and only once', async () => {
+    const timeout = new DOMException('aborted due to timeout', 'TimeoutError');
+    const failing = (times: number, error: Error) => {
+      let left = times;
+      return fakeFetch(() => {
+        if (left-- > 0) throw error;
+        return new Response('{}');
+      });
+    };
+    const get = (fn: typeof fetch, timeoutMs?: number) => new FetchHttpClient({ fetch: fn, retryDelaysMs: [0, 0] }).get('https://api.deps.dev/v3/x', undefined, timeoutMs);
+    for (const error of [new TypeError('fetch failed'), timeout]) {
+      const once = failing(1, error);
+      assert.equal((await get(once.fn)).status, 200);
+      const down = failing(9, error);
+      await assert.rejects(get(down.fn), error);
+      assert.deepEqual([once.seen.length, down.seen.length], [2, 2]);
+    }
+    // the long timeout of a big file leaves no time for a second one
+    const slow = failing(1, timeout);
+    await assert.rejects(get(slow.fn, 25_000), timeout);
+    assert.equal(slow.seen.length, 1);
+    const cut = failing(1, new TypeError('terminated'));
+    assert.equal((await get(cut.fn, 25_000)).status, 200);
+  });
+
   it('dedupes concurrent identical requests', async () => {
     const { fn, seen } = fakeFetch(() => new Response('{}'));
     const http = new FetchHttpClient({ fetch: fn });
@@ -80,6 +126,17 @@ describe('http retries', () => {
   it('retries a 429 or 5xx, then returns the answer', async () => {
     const { fn, seen } = statuses(429, 503, 200);
     assert.equal((await new FetchHttpClient({ fetch: fn, retryDelaysMs: [0, 0] }).get(url)).status, 200);
+    // a connection blip before the 429s doesn't use up one of their retries
+    let blip = true;
+    const bumpy = fakeFetch(() => {
+      if (blip) {
+        blip = false;
+        throw new TypeError('fetch failed');
+      }
+      return new Response('{}', { status: bumpy.seen.length < 4 ? 429 : 200 });
+    });
+    assert.equal((await new FetchHttpClient({ fetch: bumpy.fn, retryDelaysMs: [0, 0] }).get(url)).status, 200);
+    assert.equal(bumpy.seen.length, 4);
     assert.equal(seen.length, 3);
   });
 

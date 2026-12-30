@@ -29,9 +29,9 @@ export const CAUTION =
 export type LoadAnswer =
   | { say: 'nothing' }
   /** for the agent: our words, file names and line numbers only */
-  | { say: 'note'; text: string }
+  | { say: 'note'; facts: string[] }
   /** for the user: may name what was found */
-  | { say: 'ask'; text: string }
+  | { say: 'ask'; facts: string[] }
   /** not confirmed, and this setup only takes confirmed */
   | { say: 'refuse'; text: string };
 
@@ -76,7 +76,7 @@ export async function atLoad(r: Verdict, { name, folder, policy, typed, check }:
     if (official) return { say: 'nothing' };
     if (policy === 'official-only') return { say: 'refuse', text: `${name}: ${r.summary}` };
     // the user said yes to exactly these files. each session's agent starts without knowing that, so it's told again
-    return { say: 'note', text: `${name}: ${CAUTION}` };
+    return { say: 'note', facts: [CAUTION] };
   }
 
   // the record of checked skills was found changed by something else and started over. anything it
@@ -108,7 +108,7 @@ export async function atLoad(r: Verdict, { name, folder, policy, typed, check }:
   if (!changed) return { say: 'nothing' };
   if (agreed) {
     accept(was!.asked!.kept);
-    return { say: 'note', text: `${name}: ${CAUTION}` };
+    return { say: 'note', facts: [CAUTION] };
   }
 
   const snap = await look(folder);
@@ -117,15 +117,15 @@ export async function atLoad(r: Verdict, { name, folder, policy, typed, check }:
   // change its repo doesn't have, or couldn't be asked about: whatever it adds, it isn't the publisher's
   const loud = !change || reachesFurther(change) || (from !== undefined && from.files !== 'there');
   const asks = policy !== 'note' && (policy === 'ask' || loud);
-  const what = [whatChanged(change, asks, lost), ...(from ? [traced(from)] : [])].join(' ');
+  const what = [whatChanged(change, asks, lost), ...(from ? [traced(from)] : [])];
   if (asks) {
     record({ digest: now, sealed: true, ...(was?.kept && { kept: was.kept }), asked: { digest: now, kept: keep(snap), ...(typed && { typed: true }) } });
-    return { say: 'ask', text: `${name}: ${what} ${r.summary} If you didn't ${lost ? 'expect this' : 'update it yourself'}, don't ${typed ? 'load' : 'allow'} it.` };
+    return { say: 'ask', facts: [...what, r.summary, `If you didn't ${lost ? 'expect this' : 'update it yourself'}, don't ${typed ? 'load' : 'allow'} it.`] };
   }
   // nothing new it can reach on its own, and nothing says the change isn't the publisher's. the agent
   // hears about it, and these become the files to compare with
   accept(keep(snap));
-  return { say: 'note', text: `${name}: ${CAUTION} ${what}` };
+  return { say: 'note', facts: [CAUTION, ...what] };
 }
 
 /**

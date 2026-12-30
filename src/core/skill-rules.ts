@@ -6,7 +6,7 @@
 
 import { KNOWN_BAD_RULE } from '../skills/known-bad.js';
 import { answerFor, byRisk, isOfficial, risk, stops, worse, type Answer } from './policy.js';
-import type { Community, Contents, Decision, Evidence, SkillFacts, SkillReport, SkillRow, SkillVersionState, SourceKind, SourceProof, Strength, Subject, VerdictLevel } from './types.js';
+import type { Community, Contents, Decision, Evidence, NoList, SkillFacts, SkillReport, SkillRow, SkillVersionState, SourceKind, SourceProof, Strength, Subject, VerdictLevel } from './types.js';
 
 const MAX_EVIDENCE = 40;
 // a community repo this starred is one people would imitate, so a changed copy of its skill
@@ -99,7 +99,7 @@ function marketplace(f: SkillFacts, what: string, read: Decision | undefined): D
   });
 
   // not the same as "not on the list": nobody looked
-  if (!src && f.marketplace?.unchecked) return done('UNKNOWN', 'weak', "Can't confirm who publishes this plugin marketplace: the list of publishers couldn't be loaded.");
+  if (!src && f.marketplace?.unchecked) return done('UNKNOWN', 'weak', `Can't confirm who publishes this plugin marketplace: ${noList(f.marketplace.unchecked)}`);
   const aside = f.marketplace?.offBranch;
   if (aside) {
     // a plugin's hooks and servers have no fingerprint in the index, so there's no known version to match
@@ -272,7 +272,7 @@ function decideOne(r: SkillReport, local: boolean): SkillDecision {
       return done('UNKNOWN', 'weak', `Can't confirm this version is ${o.company}'s. It isn't in the history of ${o.repo}, and GitHub serves other people's pull requests and forks under the same address. Use the current version, without a branch, tag or commit.`, `not a version in ${o.company}'s history`, treeUrl(o.repo, ''));
     case 'unchecked':
       ev.push({ check: 'fingerprint', result: 'warn', detail: `Not compared with official skills: ${o.reason}` });
-      return done('UNKNOWN', 'weak', "Can't confirm this skill is from an official source.", `not compared: ${o.reason}`);
+      return done('UNKNOWN', 'weak', `This skill couldn't be compared with the list of official and reported skills: ${noList(o)}`, `not compared: ${o.reason}`);
     case 'none':
       ev.push({ check: 'fingerprint', result: 'info', detail: "Doesn't match any skill from a company on the list" });
       if (o.sameNameAs) ev.push({ check: 'fingerprint', result: 'warn', detail: `Shares a name with ${o.sameNameAs.company}'s skill in ${o.sameNameAs.repo}, but the contents are different` });
@@ -286,6 +286,9 @@ const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 const num = (n: number) => n.toLocaleString('en-US');
 
 /** the kind of source behind an origin. a site fingerprint is the company's own word */
+// a failed download usually works the next time
+const noList = (n: NoList): string => `${n.reason}. ${n.fix ?? 'Try again in a minute.'}`;
+
 function kindOf(o: SkillReport['origin']): SourceKind | undefined {
   if (o.match === 'site' || o.match === 'claims' || o.match === 'vendored' || o.match === 'unlisted-ref') return 'company';
   return 'kind' in o ? o.kind : undefined;

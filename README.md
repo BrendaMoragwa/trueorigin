@@ -328,14 +328,20 @@ A skill is checked when it's installed, but it sits on disk for months after tha
 **What "reach something new" means.** A change isn't asked about just for being a change. For every skill it has checked, trueorigin keeps a list of what the skill can get to: the scripts it ships, the libraries those scripts load, the web addresses it names, what its commands install, and whether a script talks to the network, runs other programs or mentions where passwords and keys are kept. When the files change, the new list is compared with the old one. You're asked when the update adds a script, a library, a warning from the content rules, or an address or install inside a script. The prompt names them:
 
 ```
-trueorigin needs your say on this skill:
-- notes-kit: Its files changed since trueorigin last checked it: 1 added (scripts/sync.py).
-  New in this version: it has a new script (scripts/sync.py); a script loads a library it
+trueorigin: please review before you allow this
+
+Skill: notes-kit
+- Its files changed since trueorigin last checked it: 1 added (scripts/sync.py).
+- New in this version: it has a new script (scripts/sync.py); a script loads a library it
   didn't before (socket, scripts/sync.py line 1); a script now talks to the network
-  (scripts/sync.py line 3). It is the version someone/kit has now. Can't confirm who made
-  this skill. It isn't from a publisher on the list, which doesn't mean it's fake. Nothing
-  hidden or harmful was found in it. If you didn't update it yourself, don't allow it.
-Allow only if you trust it.
+  (scripts/sync.py line 3).
+- It is the version someone/kit has now.
+- Can't confirm who made this skill. It isn't from a publisher on the list, which doesn't
+  mean it's fake.
+- Nothing hidden or harmful was found in it.
+- If you didn't update it yourself, don't allow it.
+
+Allow this only if you trust where it comes from.
 ```
 
 An address or an install command that only the instructions mention is told to Claude, not asked about. To act on it Claude has to run a command, and the install check above sees that command. A script is different: nothing watches what it does once it runs, so anything new in one is put to you first.
@@ -467,6 +473,8 @@ console.log(result.verdict, result.canonical);
 Output follows a versioned schema (`schemaVersion: "1"`).
 
 ## Limitations
+
+What it's built to stop, what it only slows down and how trueorigin itself could be attacked: [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md). The full list is in [SECURITY.md](SECURITY.md).
 
 - Official doesn't mean safe. A maintainer account can still get hijacked, so use this alongside a malware scanner (GuardDog) and a vulnerability scanner (OSV-Scanner). The fresh-release note and the signed-build break narrow that window for npm and PyPI; a hijacked release that is signed like the ones before it, or on a registry with no provenance, is still OFFICIAL.
 - Typo detection skips names shorter than 5 letters, where one-letter changes mostly hit unrelated packages. For PyPI and crates.io it only knows about the top 15,000 and top 500 packages respectively.
