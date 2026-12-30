@@ -62,7 +62,7 @@
     "check": {
       "command": "node",
       "args": [
-        "${CLAUDE_PLUGIN_ROOT}/dist/cli/index.js",
+        "${CLAUDE_PLUGIN_ROOT}/dist/plugin.js",
         "mcp"
       ]
     }

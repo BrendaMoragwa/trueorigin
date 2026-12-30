@@ -93,7 +93,7 @@ const REPO_RULES: readonly Rule<RepoView>[] = [
       return out(
         'UNKNOWN',
         'weak',
-        `GitHub's API limit was reached, so ${missed} couldn't be checked.${known.length ? ` What could be: ${known.join(', and ')}.` : ''}${doubt} Set GITHUB_TOKEN to raise the limit, or try again in an hour.`,
+        `GitHub's API limit was reached, so ${missed} couldn't be checked.${known.length ? ` What could be: ${known.join(', and ')}.` : ''}${doubt} Try again in an hour.`,
         ev,
       );
     },

@@ -5,5 +5,8 @@
     "declaration": false,
     "sourceMap": false,
     "newLine": "lf"
-  }
+  },
+  // only what the entry imports, so the install wrapper and the rest of the cli stay out of the plugin
+  "files": ["src/plugin.ts"],
+  "include": []
 }

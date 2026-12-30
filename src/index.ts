@@ -25,6 +25,7 @@ export type * from './core/types.js';
 export interface CreateOptions {
   /** false = memory only */
   cache?: boolean | Cache;
+  /** raises github's api limit from 60 to 5,000 requests an hour. never read from the environment here */
   githubToken?: string;
   http?: HttpClient;
   /** progress of skill repo downloads, for a terminal to show */
@@ -33,9 +34,8 @@ export interface CreateOptions {
 
 export function createTrueOrigin(opts: CreateOptions = {}): TrueOrigin {
   const cache = opts.cache === false ? new MemoryCache() : opts.cache === true || opts.cache === undefined ? new FileCache() : opts.cache;
-  const token = opts.githubToken ?? process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
   const rdapHosts = new Set<string>();
-  const http = opts.http ?? new FetchHttpClient({ cache, rdapHosts, ...(token && { githubToken: token }) });
+  const http = opts.http ?? new FetchHttpClient({ cache, rdapHosts, ...(opts.githubToken && { githubToken: opts.githubToken }) });
 
   const npmRegistry = new NpmRegistry(http);
   const deps = new DepsDev(http);

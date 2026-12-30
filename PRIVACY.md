@@ -26,7 +26,7 @@ To check something, trueorigin asks public services about it. Each request conta
 
 To check a skill, trueorigin downloads the skill's repository from GitHub as one archive, because the check compares the skill's files with the official copy. The files are read in memory, never run or saved, and their text is never passed on: the answer names files and line numbers only. The list of official skills is one file downloaded from this project's repo on `raw.githubusercontent.com`. When the files of an installed skill change, the Claude Code hook downloads the repo that skill was installed from the same way, to see whether the change is in it. GitHub sees a download of that repo and nothing about your copy.
 
-Those are the only hosts it will contact; any other address is refused in the code. If you set `GITHUB_TOKEN`, it's sent to `api.github.com` only, to raise GitHub's rate limit.
+Those are the only hosts it will contact; any other address is refused in the code. A GitHub token is optional, raises GitHub's rate limit, and is sent to `api.github.com` only. The command line takes it from `GITHUB_TOKEN` or `GH_TOKEN`. The Claude Code plugin takes no token and ignores both.
 
 ## What it reads on your machine
 

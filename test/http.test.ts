@@ -29,6 +29,14 @@ describe('http hardening', () => {
     assert.equal(seen[1]?.headers.authorization, undefined);
   });
 
+  it('goes on without a GitHub token that is refused, and stops sending it', async () => {
+    const { fn, seen } = fakeFetch((_, init) => ((init.headers as Record<string, string>).authorization ? new Response('{}', { status: 401 }) : new Response('{"ok":1}')));
+    const http = new FetchHttpClient({ fetch: fn, githubToken: 'expired' });
+    assert.deepEqual(await http.get('https://api.github.com/repos/a/b'), { status: 200, body: '{"ok":1}' });
+    await http.get('https://api.github.com/repos/a/c');
+    assert.deepEqual(seen.map((s) => s.headers.authorization), ['Bearer expired', undefined, undefined]);
+  });
+
   it('refuses redirects to non-allowlisted hosts', async () => {
     const { fn } = fakeFetch(() => new Response(null, { status: 302, headers: { location: 'https://evil.com/steal' } }));
     await assert.rejects(new FetchHttpClient({ fetch: fn }).get('https://api.github.com/repos/a/b'), /non-allowlisted/);

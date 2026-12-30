@@ -78,7 +78,7 @@ const only = new Set((args.owner ?? []).map((o) => o.toLowerCase()));
 const pages = new Map(); // address -> what readPage said, so a page many repos link to is read once
 // our own checker, for the question "is this site the official site of something established".
 // it keeps its usual cache, so a second run doesn't spend GitHub lookups on the same sites
-const checker = createTrueOrigin();
+const checker = createTrueOrigin({ githubToken: token });
 
 // ---- the leads: every repo a lead page mentions that the list doesn't have
 
