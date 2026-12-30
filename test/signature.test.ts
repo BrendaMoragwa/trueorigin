@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 import { SKILL_INDEX_URL, SkillIndex } from '../src/adapters/skill.js';
 import type { HttpClient } from '../src/core/types.js';
 import { INDEX_MAX_BYTES } from '../src/skills/budget.js';
+import { INDEX_SCHEMA } from '../src/skills/official.js';
 import { INDEX_KEYS, openSigned } from '../src/skills/signature.js';
 
 const pair = () => {
@@ -54,6 +55,11 @@ describe('signed skill index', () => {
 describe('loading the index', () => {
   const serving = (body: string) => ({ get: async () => ({ status: 200, body }) }) as unknown as HttpClient;
   const elsewhere = 'https://raw.githubusercontent.com/someone/fork/skill-index/skills-index.json';
+
+  it('asks for the file named after the format it reads', () => {
+    // the nightly build publishes under the same name (docs/adr/0006)
+    assert.ok(SKILL_INDEX_URL.endsWith(`/skill-index/skills-index.v${INDEX_SCHEMA}.signed`), SKILL_INDEX_URL);
+  });
 
   it('takes the published index only with the signature', async () => {
     const good = await new SkillIndex(serving(seal(INDEX, ours.privateKey)), SKILL_INDEX_URL, [ours.pinned]).load();

@@ -109,8 +109,8 @@ describe('claude code hook', () => {
   it('set to ask, asks the user about what it cannot confirm, and still denies fakes', async () => {
     const ask = parse(await claudeCodeHook(engine, bash('npm i axios mystery'), { policy: 'ask' }));
     assert.equal(ask?.permissionDecision, 'ask');
-    assert.match(ask!.permissionDecisionReason!, /^- npm:mystery: no evidence/m);
-    assert.doesNotMatch(ask!.permissionDecisionReason!, /npm:axios:/);
+    assert.match(ask!.permissionDecisionReason!, /^npm:mystery\n- No evidence it is the official source\.\n/m);
+    assert.doesNotMatch(ask!.permissionDecisionReason!, /axios/);
     // a fake in the same command wins: deny beats ask
     assert.equal(parse(await claudeCodeHook(engine, bash('npm i mystery axois'), { policy: 'ask' }))?.permissionDecision, 'deny');
     assert.equal(await claudeCodeHook(engine, bash('npm i axios'), { policy: 'ask' }), undefined);
@@ -128,7 +128,7 @@ describe('claude code hook', () => {
     const offline = engine(() => 503);
     // only real package names reach the (failing) network; "log.txt" and "2>&1" never do
     const out = parse(await claudeCodeHook(() => offline, bash('npm i axios 2>&1 > log.txt'), { policy: 'ask' }));
-    assert.match(out!.permissionDecisionReason!, /^- axios: /m);
+    assert.match(out!.permissionDecisionReason!, /^axios\n- trueorigin could not verify it /m);
     assert.doesNotMatch(out!.permissionDecisionReason!, /log\.txt|2>/);
   });
 

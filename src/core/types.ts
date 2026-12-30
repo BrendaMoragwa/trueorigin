@@ -297,6 +297,12 @@ export interface Community {
   since: string;
 }
 
+/** why there was no list. `fix`: what to do when trying again won't help */
+export interface NoList {
+  reason: string;
+  fix?: string;
+}
+
 /** how a skill relates to the skills we know */
 export type SkillOrigin =
   /** fetched straight from a repo on the index */
@@ -314,7 +320,7 @@ export type SkillOrigin =
   /** asked for by ref in a listed repo, and not files we know from its history. github serves pull requests and fork commits under the parent's address */
   | { match: 'unlisted-ref'; company: string; repo: string }
   | { match: 'none'; sameNameAs?: { company: string; repo: string; path: string } }
-  | { match: 'unchecked'; reason: string };
+  | ({ match: 'unchecked' } & NoList);
 
 export type SkillVersionState = 'current' | 'older' | 'removed' | 'retired' | 'unindexed';
 
@@ -360,10 +366,10 @@ export interface SkillFacts {
   unreadable?: { why: 'host'; host: string } | { why: 'size' };
   /**
    * asked about as a plugin marketplace. `source`: what the index knows the repo as, when it lists it.
-   * `unchecked`: the index couldn't be loaded. `offBranch`: the repo is listed, but it was asked for by
+   * `unchecked`: the index couldn't be loaded, and why. `offBranch`: the repo is listed, but it was asked for by
    * ref, and only the default branch is the publisher's for certain
    */
-  marketplace?: { source?: IndexedSource; unchecked?: boolean; offBranch?: IndexedSource };
+  marketplace?: { source?: IndexedSource; unchecked?: NoList; offBranch?: IndexedSource };
   errors: string[];
 }
 
@@ -385,7 +391,7 @@ export interface HttpResult {
 
 export interface HttpClient {
   /** `maxBytes`: a higher limit for a file known to be big (the skill index). the default suits api answers */
-  get(url: string, maxBytes?: number): Promise<HttpResult>;
+  get(url: string, maxBytes?: number, timeoutMs?: number): Promise<HttpResult>;
   /** raw bytes as they arrive, never cached (tarballs). optional: only the skill check needs it */
   getStream?(url: string, maxBytes: number): Promise<{ status: number; body: AsyncIterable<Uint8Array> | Iterable<Uint8Array> }>;
   /** the status of a GET with the body dropped unread, for "is it there" questions about big files. optional */

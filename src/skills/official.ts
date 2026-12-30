@@ -16,6 +16,8 @@ export { plainName };
 
 // 3: sources carry a kind (company, directory, community), and the index carries the known-bad fingerprints
 export const INDEX_SCHEMA = 3;
+/** named after the format, so a release never downloads a list it can't read (docs/adr/0006) */
+export const INDEX_FILE = `skills-index.v${INDEX_SCHEMA}.signed`;
 
 export interface IndexSource {
   kind: SourceKind;

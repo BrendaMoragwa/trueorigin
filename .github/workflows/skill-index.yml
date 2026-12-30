@@ -62,6 +62,10 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run build
+      # the file name carries the format (docs/adr/0006), so ask the code that reads it
+      - name: name of the published file
+        run: |
+          echo "INDEX_FILE=$(node -e "import('./dist/skills/official.js').then((m) => console.log(m.INDEX_FILE))")" >> "$GITHUB_ENV"
       # the partial clones from the last run: a few hundred repos are fetched as updates, not from scratch
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -70,7 +74,10 @@ jobs:
           restore-keys: skill-cache-
       # the last answer for any proof page that can't be read tonight. there is none on the very first run
       - name: yesterday's index
-        run: curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/skill-index/skills-index.signed" -o "$RUNNER_TEMP/previous.signed" || echo "no earlier index"
+        run: |
+          at="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/skill-index"
+          # second try: the name from before the format was in it
+          curl -fsSL "$at/$INDEX_FILE" -o "$RUNNER_TEMP/previous.signed" || curl -fsSL "$at/skills-index.signed" -o "$RUNNER_TEMP/previous.signed" || echo "no earlier index"
       # a company repo that can't be read fails the build, so yesterday's index stays up instead of one with
       # gaps. a directory or community repo that can't be read is left out for the night
       - run: node scripts/build-skill-index.mjs --out "$RUNNER_TEMP/skills-index.json" --cache "$RUNNER_TEMP/skill-cache" --previous "$RUNNER_TEMP/previous.signed"
@@ -97,11 +104,16 @@ jobs:
             || { git init --quiet -b skill-index "$RUNNER_TEMP/out" && git -C "$RUNNER_TEMP/out" remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"; }
           # only the contents decide whether there's anything new: the build time changes every run.
           # the published file is the signature on line 1, then the json
-          if [ -f "$RUNNER_TEMP/out/skills-index.signed" ] && cmp -s <(tail -n +2 "$RUNNER_TEMP/out/skills-index.signed" | jq -S 'del(.built)') <(jq -S 'del(.built)' "$RUNNER_TEMP/skills-index.json"); then
+          if [ -f "$RUNNER_TEMP/out/$INDEX_FILE" ] && cmp -s <(tail -n +2 "$RUNNER_TEMP/out/$INDEX_FILE" | jq -S 'del(.built)') <(jq -S 'del(.built)' "$RUNNER_TEMP/skills-index.json"); then
             echo "no changes"
             exit 0
           fi
-          cp "$RUNNER_TEMP/skills-index.signed" "$RUNNER_TEMP/out/skills-index.signed"
-          git -C "$RUNNER_TEMP/out" add skills-index.signed
+          cp "$RUNNER_TEMP/skills-index.signed" "$RUNNER_TEMP/out/$INDEX_FILE"
+          git -C "$RUNNER_TEMP/out" add "$INDEX_FILE"
+          # 0.5.0 to 0.6.1 ask for the old name and read format 3. after 3, they keep the last copy
+          if [ "$INDEX_FILE" = skills-index.v3.signed ]; then
+            cp "$RUNNER_TEMP/skills-index.signed" "$RUNNER_TEMP/out/skills-index.signed"
+            git -C "$RUNNER_TEMP/out" add skills-index.signed
+          fi
           git -C "$RUNNER_TEMP/out" commit --quiet -m "skill index from ${GITHUB_SHA::7}"
           git -C "$RUNNER_TEMP/out" push --quiet origin skill-index

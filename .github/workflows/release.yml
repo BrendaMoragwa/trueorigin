@@ -52,6 +52,11 @@ jobs:
       # done explicitly rather than through prepublishOnly, so the tarball is always built
       - run: npm test
       - run: npm run build
+      # released before its list file is up, it would tell everyone to update (docs/adr/0006)
+      - name: the list this release reads is published
+        run: |
+          url="$(node -e "import('./dist/adapters/skill.js').then((m) => console.log(m.SKILL_INDEX_URL))")"
+          curl -fsSI "$url" > /dev/null || { echo "$url isn't there yet. wait for the skill index workflow on main to finish, then run this job again"; exit 1; }
       - run: npm stage publish --ignore-scripts
 
   plugin:
