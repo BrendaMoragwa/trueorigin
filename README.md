@@ -4,6 +4,8 @@
 
 Checks whether a package, repo, website or agent skill is the official source before you (or your coding agent) install from it.
 
+![A terminal running trueorigin: a name one typo from a real package comes back NOT OFFICIAL, the real package and an Anthropic skill come back OFFICIAL, and the Claude Code plugin blocks an agent's install of the fake name](docs/demo.gif)
+
 Website: https://brendamoragwa.github.io/trueorigin/
 
 **Status: public beta.** Every answer comes from fixed rules that are covered by tests, so the same input always gets the same answer. The project is new, so run it alongside the checks you already use, not in place of them. Known gaps are listed under [Limitations](#limitations). If an answer looks wrong, please [open an issue](https://github.com/BrendaMoragwa/trueorigin/issues).
